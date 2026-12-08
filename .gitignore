@@ -1,0 +1,28 @@
+# Build output (GitHub Pages builds it; you build it locally)
+index.html
+dist/
+dev/
+# Python / Node
+__pycache__/
+*.pyc
+node_modules/
+# Captures, archives, screenshots, test output
+*.zip
+*.tar
+*.tar.gz
+*.mat
+*.ddl
+*.trs
+*.asc
+*.png
+*.jpg
+*-output.txt
+*.log
+# Secrets (never commit)
+.env
+.env.*
+*.pem
+*.key
+# OS / editor
+.DS_Store
+Thumbs.db
