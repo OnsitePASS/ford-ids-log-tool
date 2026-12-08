@@ -63,17 +63,27 @@
     return entry;
   }
   async function addFiles(files, fromFolder) {
-    var before = files.length;   // IDS Viewer: datalogger files (.ddl / session .zip) go to the viewer, the rest is read as logs below
-    if (window.IDSViewer) files = window.IDSViewer.takeFiles(files, fromFolder);
-    var tookAll = !!before && !files.length;
+    // One way to open anything: session.js sorts a session .zip, a folder, or loose files into logs (read below, shown in the
+    // Log Viewer) and .ddl recordings (shown on the Recordings page). Nothing to choose.
+    var ctx = null;
+    if (window.IDSSession) {
+      status('Opening…');
+      ctx = await window.IDSSession.intake(files, fromFolder);
+      if (ctx.empty) { status('No IDS files found. Open a session .zip or folder, or log files (.txt, .docx, .pdf) and recordings (.ddl)'); return; }
+      files = ctx.logFiles;
+    }
     files = Array.prototype.filter.call(files, function (f) { return LOG_EXT.test(f.name) && !/^~\$|^\./.test(f.name); });
-    if (!files.length) { if (!tookAll) status('No .txt, .docx or .pdf files found'); return; }
-    files.sort(function (a, b) { var x = a.webkitRelativePath || a.name, y = b.webkitRelativePath || b.name; return x < y ? -1 : x > y ? 1 : 0; });
+    if (!files.length) {
+      if (ctx) { window.IDSSession.commit(ctx, [], state.logs); status('Added ' + ctx.recs.length + ' recording(s) to Recordings'); }
+      else status('No .txt, .docx or .pdf files found');
+      return;
+    }
+    files.sort(function (a, b) { var x = a.webkitRelativePath || a.idsPath || a.name, y = b.webkitRelativePath || b.idsPath || b.name; return x < y ? -1 : x > y ? 1 : 0; });
     var first = state.logs.length, n = 0;
     for (var i = 0; i < files.length; i++) {
       var f = files[i];
       status('Reading ' + f.name + ' (' + (i + 1) + ' of ' + files.length + ')…');
-      var entry = { id: ++state.seq, name: f.name, res: null, error: null };
+      var entry = { id: ++state.seq, name: f.name, res: null, error: null, container: f.idsContainer };
       try {
         var buf = new Uint8Array(await f.arrayBuffer());
         entry.res = await P.extractBytes(f.name, buf);
@@ -85,11 +95,12 @@
     if (state.sel === -1 && state.logs.length === 1) state.sel = 0;
     render();
     var bad = state.logs.slice(first).filter(function (l) { return l.error; }).length;
-    status('Read ' + n + ' file(s)' + (bad ? ', ' + bad + ' could not be read' : ''));
+    status('Read ' + n + ' file(s)' + (bad ? ', ' + bad + ' could not be read' : '') + (ctx && ctx.recs.length ? ' · ' + ctx.recs.length + ' recording(s) added to Recordings' : ''));
+    if (ctx) window.IDSSession.commit(ctx, state.logs.slice(first), state.logs);
   }
   function walkEntry(entry, out) {
     return new Promise(function (resolve) {
-      if (entry.isFile) { entry.file(function (f) { out.push(f); resolve(); }, function () { resolve(); }); }
+      if (entry.isFile) { entry.file(function (f) { try { f.idsPath = String(entry.fullPath || '').replace(/^\/+/, ''); } catch (e) { } out.push(f); resolve(); }, function () { resolve(); }); }
       else if (entry.isDirectory) {
         var rd = entry.createReader(), all = [];
         var next = function () {
@@ -110,6 +121,7 @@
       for (var i = 0; i < dt.items.length; i++) { var e = dt.items[i].webkitGetAsEntry && dt.items[i].webkitGetAsEntry(); if (e) ents.push(e); }
       for (var j = 0; j < ents.length; j++) await walkEntry(ents[j], files);
     } else files = Array.prototype.slice.call(dt.files || []);
+    if (!files.length && dt.files && dt.files.length) files = Array.prototype.slice.call(dt.files);
     if (!files.length && dt.getData) {
       var txt = dt.getData('text/plain');
       if (txt) { addParsed('Dropped text', function () { return P.parseLog(txt, 'Dropped text', 'txt'); }); state.sel = state.logs.length - 1; render(); return; }
@@ -204,7 +216,8 @@
       var end = t.end ? esc(fmtTs(t.end)) : '';
       var facts = Object.keys(t.facts).map(function (k) { return '<div><span class="muted">' + esc(k) + ':</span> ' + esc(t.facts[k].join(' | ')) + '</div>'; }).join('');
       var det = t.details.length ? '<details class="raw"><summary>' + t.details.length + ' logged line(s)</summary><pre>' + esc(t.details.join('\n')) + '</pre></details>' : '';
-      var info = (t.summary ? '<div>' + esc(t.summary) + '</div>' : '') + facts + (t.dtc_read_ids.length ? '<div class="muted small">DTC reads: ' + esc(t.dtc_read_ids.join(', ')) + '</div>' : '') + det;
+      var tabs = window.IDSTestTables ? window.IDSTestTables.html(t, esc) : '';
+      var info = (t.summary ? '<div>' + esc(t.summary) + '</div>' : '') + facts + tabs + (t.dtc_read_ids.length ? '<div class="muted small">DTC reads: ' + esc(t.dtc_read_ids.join(', ')) + '</div>' : '') + det;
       h += '<tr><td class="ln">' + esc(t.test_id) + '</td><td><b>' + esc(t.name) + '</b><div class="muted small">' + esc(t.category.replace(/_/g, ' ')) + ' · line ' + esc(t.start_line) + '</div></td><td class="nw">' + esc(fmtTs(t.start)) + '</td><td class="nw">' + end + '</td><td class="nw">' + (t.duration_seconds !== null ? esc(fmtDur(t.duration_seconds)) : '') + '</td><td>' + (t.result ? '<b>' + esc(t.result) + '</b><div class="muted small">line ' + esc(t.result_line) + '</div>' : '') + '</td><td>' + (info || '<span class="muted">—</span>') + '</td></tr>';
     });
     return h + '</tbody></table></div>';
@@ -654,7 +667,7 @@
   $('btnBatchDtc').onclick = function () { exportBatch('dtcs'); };
   $('btnBatchTests').onclick = function () { exportBatch('tests'); };
   $('btnBatchJson').onclick = function () { exportBatch('json'); };
-  $('btnClear').onclick = function () { if (!state.logs.length || confirm('Remove all ' + state.logs.length + ' log(s) from this window? Your files are not touched.')) { state.logs = []; state.sel = -1; render(); status('Cleared'); } };
+  $('btnClear').onclick = function () { if ((!state.logs.length && !(window.IDSSession && window.IDSSession.count())) || confirm('Remove all ' + state.logs.length + ' log(s)' + (window.IDSSession && window.IDSSession.count() ? ' and ' + window.IDSSession.count() + ' recording(s)' : '') + ' from this window? Your files are not touched.')) { state.logs = []; state.sel = -1; render(); if (window.IDSSession) { window.IDSSession.clear(); window.IDSViewer.closeAll(); } status('Cleared'); } };
   $('logList').onclick = function (ev) {
     var rm = ev.target.closest('[data-rm]');
     if (rm) { var k = +rm.getAttribute('data-rm'); state.logs.splice(k, 1); if (state.sel >= k) state.sel = Math.max(state.logs.length > 1 ? -1 : 0, state.sel - 1); render(); return; }
@@ -686,6 +699,7 @@
   window.addEventListener('dragover', function (e) { e.preventDefault(); });
   window.addEventListener('drop', function (e) { dragDepth = 0; onDrop(e); });
   document.addEventListener('click', function (e) { document.querySelectorAll('details.pmenu[open]').forEach(function (d) { if (!d.contains(e.target)) d.open = false; }); });
-  window.IDSApp = { state: state, addFiles: addFiles, render: render, printReport: printReport, printScan: printScan, scanPages: scanPages, overviewReport: overviewReport, exportBatch: exportBatch, exportLog: exportLog };
+  function showDrop() { dragDepth = 0; $('dropShade').hidden = false; }
+  window.IDSApp = { openFiles: openFiles, openFolder: openFolder, onDrop: onDrop, showDrop: showDrop, state: state, addFiles: addFiles, render: render, printReport: printReport, printScan: printScan, scanPages: scanPages, overviewReport: overviewReport, exportBatch: exportBatch, exportLog: exportLog };
   render();
 })();

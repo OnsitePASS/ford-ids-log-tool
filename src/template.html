@@ -13,14 +13,14 @@
 </head>
 <body>
 <div id="app">
-  <header>
+  <header id="hdr">
     <h1>Ford IDS <span>Diagnostic Report</span></h1>
-    <span class="vsw" id="viewSwitch" role="tablist" aria-label="Choose a view">
-      <button id="vwReport" class="on" role="tab" aria-selected="true" title="Read Ford IDS session logs (.txt, .docx, .pdf) and print the reports">Report</button>
-      <button id="vwViewer" role="tab" aria-selected="false" title="Datalogger recordings (.ddl or a session .zip)">IDS Viewer</button>
+    <span class="vsw" id="pageTabs" role="tablist" aria-label="Pages">
+      <button id="pgLog" class="on" role="tab" aria-selected="true" title="The IDS log: initial and final scans, tests, timeline, before / after, print and export">Log Viewer</button>
+      <button id="pgRec" role="tab" aria-selected="false" title="Recordings that come with an IDS session">Recordings (<span id="recCount">0</span>)</button>
     </span>
-    <button class="primary" id="btnOpen" title="Open one or more log files (.txt, .docx, .pdf). A .ddl or session .zip opens in the IDS Viewer.">Open files…</button>
-    <button id="btnFolder" title="Open every log in a folder">Open folder…</button>
+    <button class="primary" id="btnOpen" title="Open an IDS session: a session .zip, or log files (.txt, .docx, .pdf) and recordings (.ddl). Logs go to the Log Viewer, recordings to Recordings.">Open files…</button>
+    <button id="btnFolder" title="Open a session folder (or a folder of logs): logs go to the Log Viewer, recordings to Recordings">Open folder…</button>
     <span class="sp"></span>
     <span class="hdrgroup" id="batchBtns">
       <span class="muted">All logs:</span>
@@ -50,11 +50,11 @@
     <section id="content">
       <div id="welcome">
         <div class="drop">
-          <h2>Drop Ford IDS session logs here</h2>
-          <p>.txt, .docx or .pdf (for example a Google Doc saved with File → Download), one file, many files, or a whole folder.</p>
+          <h2>Drop an IDS session here</h2>
+          <p>A session .zip, a folder, or the files themselves: logs (.txt, .docx, .pdf; for example a Google Doc saved with File → Download) and recordings (.ddl). One file, many files, or a whole folder.</p>
           <p><button class="primary" id="btnOpen2">Open files…</button> <button id="btnFolder2">Open folder…</button></p>
           <p class="muted small">Or paste a log into the <b>Paste a log</b> panel on the left.</p>
-          <p class="muted small">Datalogger recordings (.ddl, or an IDS session .zip) open in the <b>IDS Viewer</b>.</p>
+          <p class="muted small">You do not pick a page: logs fill the <b>Log Viewer</b> and any recordings in the session fill <b>Recordings</b>.</p>
           <p class="muted small">Everything stays on this computer. This page has no internet access.</p>
         </div>
       </div>
@@ -69,6 +69,9 @@
 <script type="text/plain" id="dtaViewerGz">/*DTAGZ*/</script>
 <script>window.IDS_VIEWER_INFO = /*VIEWERINFO*/;</script>
 <script>/*PARSER*/</script>
+<script>/*TESTTABLES*/</script>
+<script>/*RECORDINGS*/</script>
+<script>/*SESSION*/</script>
 <script>/*VIEWER*/</script>
 <script>/*APP*/</script>
 </body>

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build the Ford IDS Diagnostic Report (IDS log tool) into one offline page.
 
-Inlines src/style.css, src/parser.js, src/viewer.js, src/app.js and the vendored IDS Viewer (vendor/) into src/template.html, writes index.html
+Inlines src/style.css, src/parser.js, src/testtables.js, src/recordings.js, src/session.js, src/viewer.js, src/app.js and the vendored IDS Viewer (vendor/) into src/template.html, writes index.html
 next to this file, and copies the icons from icons/ beside it. Same result as tools/build.js
 (which needs Node and writes "IDS Log Extractor.html").
 
@@ -21,6 +21,9 @@ def put(marker, content):
     html = html[:i] + re.sub(r'</script', r'<\\/script', content, flags=re.I) + html[i + len(marker):]
 put('/*CSS*/', rd('style.css'))
 put('/*PARSER*/', rd('parser.js'))
+put('/*TESTTABLES*/', rd('testtables.js'))
+put('/*RECORDINGS*/', rd('recordings.js'))
+put('/*SESSION*/', rd('session.js'))
 put('/*VIEWER*/', rd('viewer.js'))
 put('/*APP*/', rd('app.js'))
 # IDS Viewer: the DTA Ford IDS page, gzip + base64 text (made by tools/vendor_dta.py). See vendor/dta-viewer.info.json.
