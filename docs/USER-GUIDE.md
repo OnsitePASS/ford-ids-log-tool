@@ -63,15 +63,18 @@ You can also download a whole Drive folder: right-click the folder in Drive and 
    - **Modules**: modules from the network test with the part numbers and files IDS logged.
 7. Click **×** next to a log in the left column to remove it. **Clear** removes all of them. Your files are never changed.
 
-## IDS Viewer (datalogger recordings)
+## Open an IDS session: Log Viewer and Recordings
 
-The **IDS Viewer** button at the top switches to the Ford IDS page of the Diagnostic Tool Analyzer. Use it for datalogger recordings: `.ddl` files, or the session `.zip` IDS saves.
+There are two pages at the top: **Log Viewer** and **Recordings (n)**. You do not choose which one to use. Open the session and the tool fills both.
 
-1. Click **IDS Viewer** at the top (next to **Report**).
-2. Click **Add IDS session…** and pick the `.ddl` files or the `.zip`. Or drop them anywhere on the window. Or use **Open files…** in the Report view: `.ddl` and `.zip` files open in the IDS Viewer by themselves.
-3. Click **Report** at the top to go back to your logs. Nothing is lost when you switch.
+1. Drop the session anywhere on the window, or click **Open files…** (a session `.zip`, or the log and `.ddl` files) or **Open folder…** (a session folder).
+2. The log is analysed and shown in **Log Viewer**. Any recordings go to **Recordings**, and the page tab shows how many the session has: **Recordings (3)**, or **Recordings (0)** if there are none.
+3. Open **Recordings** to see them. Datalogger recordings show as PID charts (the Ford IDS page of the Diagnostic Tool Analyzer: PID list, math channels, overlay, readout, spectrum, units, print). The X on a recording's tab removes it. A card at the top lists every recording in the session, which log it belongs to, its type and its basic info.
+4. **Power Balance** recordings are listed as "Power Balance — viewer coming soon" with their basic info. They are counted, and nothing breaks.
 
-It works exactly like the Ford IDS page in the Diagnostic Tool Analyzer (PIDs list, math channels, PID overlay, readout, spectrum, units, print). The X on the recording tab clears it from memory. A text log (`.txt`, `.docx`, `.pdf`) is not a recording, so it only opens in the Report view.
+A loose text log goes to the Log Viewer and a loose `.ddl` goes to Recordings, again with nothing to choose. When a recording is opened together with logs, it is matched to the right log by VIN (or by the time it was saved).
+
+If a test wrote its data as rows in the log (for example Relative Compression), the **Tests** view shows it as a small table.
 
 ## Confirm the VIN
 

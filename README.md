@@ -53,20 +53,37 @@ Without VS Code, open a terminal **inside the repo folder** and run:
 
 To write the build somewhere else: set `BUILD_OUT`, for example `BUILD_OUT=/tmp/ids/index.html python3 build.py`. `node tools/build.js` builds the same page as `IDS Log Extractor.html`.
 
-Expected result on `main` today: 134,389 bytes, SHA-256 starts with `628c14e06af318a3`, byte-for-byte the same as the live page. On the `ids-viewer` branch the page is about 766 KB, because the IDS Viewer (the DTA's Ford IDS page, packed small) is inside it.
+Expected result on `main` today: 134,389 bytes, SHA-256 starts with `628c14e06af318a3`, byte-for-byte the same as the live page. On the `ids-viewer` branch the page is about 800 KB, because the Recordings viewer (the DTA's Ford IDS page, packed small) is inside it.
 
 Note: the page links its icons at `/ids/...` (the address on the live site), so the browser-tab icon does not show on the GitHub preview. Everything else works.
 
-## IDS Viewer (second view)
+## Two pages: Log Viewer and Recordings
 
-The header has a **Report | IDS Viewer** switch.
+The header has two pages. You never choose between them: open an IDS session (drop it, or **Open files…** / **Open folder…**) and the tool sorts it.
 
-- **Report** is the tool as it always was: reads Ford IDS session logs (`.txt`, `.docx`, `.pdf`) and prints the reports.
-- **IDS Viewer** is the **Ford IDS page of the Diagnostic Tool Analyzer (DTA 2.5.2)**: it opens IDS datalogger recordings (`.ddl` files, or an IDS session `.zip`) and shows PID charts, math channels, PID overlay, readout, spectrum and the PID inventory. It is the DTA's own code, not a copy-and-edit, so the two match.
+- **Log Viewer** is the IDS log report, as it always was (scans, tests, timeline, before / after, print, export). Test data that the log writes as rows (for example Relative Compression `CYL 1, Difference = 0 %`) is also shown as a plain table in the Tests view.
+- **Recordings (n)** shows the recordings that come with the session. `n` is how many the session has (`Recordings (0)` when none). **Datalogger** recordings (`.ddl`) open in the **Ford IDS page of the Diagnostic Tool Analyzer (DTA 2.5.2)**: PID charts, math channels, overlay, readout, spectrum, inventory. That is the DTA's own code, not a copy-and-edit. **Power Balance** recordings are detected and listed as "Power Balance — viewer coming soon" with their basic info; a type nobody has seen yet is listed as "type not recognised yet". Neither fails.
 
-The two views read different files (a text log is not a datalogger recording), so each has its own list. Dropping files anywhere, or **Open files…**, sends `.ddl` and `.zip` to the IDS Viewer and the rest to the Report. **Open folder…** only reads logs.
+How a session is read (`src/session.js`):
 
-How it is built: `tools/vendor_dta.py <dta index.html>` packs a DTA build into `vendor/`. `build.py` puts it in the page. The first time you open the IDS Viewer, `src/viewer.js` unpacks it into an iframe and hides the DTA's page tabs, title, Other Tools menu and the Settings entries of the other pages. The only change to the DTA page itself: its Google Drive links are replaced with `about:blank` (this repo is public). To update the viewer after a DTA release: run `vendor_dta.py` on the new DTA `index.html`, then `python3 tests/viewer_test.py`. The page still has no network access (`connect-src 'none'`), so the DTA's online VIN lookup does not run here.
+1. A session can be a `.zip` (a zip inside a zip is opened too), a folder, loose files, or a mix. A zip, a top-level folder, and the loose files of one drop are each one "session".
+2. Logs (`.txt`, `.docx`, `.pdf`) go to the Log Viewer. Recordings (`.ddl`) go to Recordings. The setup files IDS saves next to recordings (`.cfg .val .xml .trs .fbk_xml .sav`) are counted and ignored.
+3. Each recording is matched to a log: by VIN (the last 8 characters in the file name, the same rule the report uses for masked VINs), else by the time the file was saved (inside the log's first-to-last time, 12 h slack), else to the only log there is. The Recordings page shows which log and how it matched.
+4. A drop anywhere (including on the Recordings page) and **Open files…** all use this one path.
+
+Layout: on a wide window (1200+ px) the Recordings page shares **one** dark header row with the page tabs (`src/viewer.js` hides the DTA's own title, page tabs, Other Tools menu and Add button). On a narrower window the header and the DTA bar stack.
+
+How the DTA page gets in: `tools/vendor_dta.py <dta index.html>` packs a DTA build into `vendor/`. `build.py` puts it in the page and the browser unpacks it the first time it is needed. The only change to the DTA page: its Google Drive links are replaced with `about:blank` (this repo is public). To update after a DTA release: run `vendor_dta.py` on the new `index.html`, then `python3 tests/viewer_test.py`. The page has no network access (`connect-src 'none'`), so the DTA's online VIN lookup does not run here.
+
+### Adding a Power Balance viewer later
+
+All recording kinds are one list, `TYPES` in `src/recordings.js`. The Power Balance entry is a placeholder (`status: 'placeholder'`). To add the viewer: make its `detect()` match the real files, set `status: 'viewer'`, and give it `load(rec)` and `render(rec, el)`. `session.js`, the tab count and the Session recordings card already go through that list. What is needed first: **a real session that has a Power Balance recording** (the whole `.zip`, or the folder), so the file name, extension, header bytes and any setup files next to it can be read; and a screenshot or description of how IDS shows that test, so the viewer can match it.
+
+### Test data tables (Log Viewer)
+
+`src/testtables.js` looks at the lines a test logged and shows obvious tables: `Item, Measure = value unit` rows (Relative Compression, Power Balance) and rows split by tabs, 2+ spaces, `|` or `;`. It only reads what the log says. For a nicer view of one specific test, add `IDSTestTables.renderers.push({ match: /relative compression/i, render: function (test, tables, esc) { return '<html>'; } })`. What is needed: **one real log with that test's data** (Relative Compression, and any other test that writes a table), plus a note on how IDS shows it (column names, units, which numbers matter, any pass / fail limits).
+
+## How the GitHub preview works
 
 ## How the GitHub preview works
 
@@ -82,12 +99,15 @@ One-time setup (only the repo owner can do it): **Settings > Pages > Build and d
 | `src/template.html` | Page shell |
 | `src/parser.js` | Log parser (same logic as `ids_extract.py`) |
 | `src/app.js`, `src/style.css` | The app and its styles |
-| `src/viewer.js` | The **IDS Viewer** view: unpacks the DTA page, hides the DTA's other pages, sends `.ddl` / `.zip` files to it |
+| `src/session.js` | One way to open anything: sorts a session (.zip, folder, loose files) into logs and recordings, matches recordings to logs |
+| `src/recordings.js` | Recording types (Datalogger, Power Balance placeholder, unknown) and their basic info |
+| `src/viewer.js` | The two pages, the shared header row, and the Recordings page (unpacks the DTA page, the Session recordings card) |
+| `src/testtables.js` | Plain tables for test data the log writes as rows (and the hook for a nicer view) |
 | `vendor/` | The DTA 2.5.2 build, packed (`dta-viewer.html.gz.b64`) and its facts (`dta-viewer.info.json`) |
 | `ids_extract.py` | Command-line version |
 | `icons/` | Browser-tab and home-screen icons (PNG files kept as base64 text, `*.png.b64`; `build.py` turns them back into PNGs) |
 | `tools/` | `build.js` (Node builder), and helpers to make redacted demo logs, synthetic logs, expected outputs, screenshots and the zip |
-| `tests/` | `python3 -m unittest discover -s tests -v`, `node tests/parser.test.js`, `python3 tests/browser_test.py`, `python3 tests/viewer_test.py` (IDS Viewer; needs no real logs) |
+| `tests/` | `python3 -m unittest discover -s tests -v`, `node tests/parser.test.js`, `python3 tests/browser_test.py`, `python3 tests/viewer_test.py` (pages, sessions, recordings, tables; needs no real logs) |
 | `docs/USER-GUIDE.md` | How to use the tool |
 
 ## About the tests
