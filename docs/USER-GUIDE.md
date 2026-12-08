@@ -63,6 +63,16 @@ You can also download a whole Drive folder: right-click the folder in Drive and 
    - **Modules**: modules from the network test with the part numbers and files IDS logged.
 7. Click **×** next to a log in the left column to remove it. **Clear** removes all of them. Your files are never changed.
 
+## IDS Viewer (datalogger recordings)
+
+The **IDS Viewer** button at the top switches to the Ford IDS page of the Diagnostic Tool Analyzer. Use it for datalogger recordings: `.ddl` files, or the session `.zip` IDS saves.
+
+1. Click **IDS Viewer** at the top (next to **Report**).
+2. Click **Add IDS session…** and pick the `.ddl` files or the `.zip`. Or drop them anywhere on the window. Or use **Open files…** in the Report view: `.ddl` and `.zip` files open in the IDS Viewer by themselves.
+3. Click **Report** at the top to go back to your logs. Nothing is lost when you switch.
+
+It works exactly like the Ford IDS page in the Diagnostic Tool Analyzer (PIDs list, math channels, PID overlay, readout, spectrum, units, print). The X on the recording tab clears it from memory. A text log (`.txt`, `.docx`, `.pdf`) is not a recording, so it only opens in the Report view.
+
 ## Confirm the VIN
 
 The VIN inside the log is the one the report uses. The file name is only what was typed when the log was saved. The tool collects every VIN in the log (masked ones such as `#########` plus 8 characters are matched on their last 8 characters) and asks you to confirm when:

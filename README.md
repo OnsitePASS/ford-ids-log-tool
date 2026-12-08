@@ -53,9 +53,20 @@ Without VS Code, open a terminal **inside the repo folder** and run:
 
 To write the build somewhere else: set `BUILD_OUT`, for example `BUILD_OUT=/tmp/ids/index.html python3 build.py`. `node tools/build.js` builds the same page as `IDS Log Extractor.html`.
 
-Expected result today: 134,389 bytes, SHA-256 starts with `628c14e06af318a3`, byte-for-byte the same as the live page.
+Expected result on `main` today: 134,389 bytes, SHA-256 starts with `628c14e06af318a3`, byte-for-byte the same as the live page. On the `ids-viewer` branch the page is about 766 KB, because the IDS Viewer (the DTA's Ford IDS page, packed small) is inside it.
 
 Note: the page links its icons at `/ids/...` (the address on the live site), so the browser-tab icon does not show on the GitHub preview. Everything else works.
+
+## IDS Viewer (second view)
+
+The header has a **Report | IDS Viewer** switch.
+
+- **Report** is the tool as it always was: reads Ford IDS session logs (`.txt`, `.docx`, `.pdf`) and prints the reports.
+- **IDS Viewer** is the **Ford IDS page of the Diagnostic Tool Analyzer (DTA 2.5.2)**: it opens IDS datalogger recordings (`.ddl` files, or an IDS session `.zip`) and shows PID charts, math channels, PID overlay, readout, spectrum and the PID inventory. It is the DTA's own code, not a copy-and-edit, so the two match.
+
+The two views read different files (a text log is not a datalogger recording), so each has its own list. Dropping files anywhere, or **Open files…**, sends `.ddl` and `.zip` to the IDS Viewer and the rest to the Report. **Open folder…** only reads logs.
+
+How it is built: `tools/vendor_dta.py <dta index.html>` packs a DTA build into `vendor/`. `build.py` puts it in the page. The first time you open the IDS Viewer, `src/viewer.js` unpacks it into an iframe and hides the DTA's page tabs, title, Other Tools menu and the Settings entries of the other pages. The only change to the DTA page itself: its Google Drive links are replaced with `about:blank` (this repo is public). To update the viewer after a DTA release: run `vendor_dta.py` on the new DTA `index.html`, then `python3 tests/viewer_test.py`. The page still has no network access (`connect-src 'none'`), so the DTA's online VIN lookup does not run here.
 
 ## How the GitHub preview works
 
@@ -71,10 +82,12 @@ One-time setup (only the repo owner can do it): **Settings > Pages > Build and d
 | `src/template.html` | Page shell |
 | `src/parser.js` | Log parser (same logic as `ids_extract.py`) |
 | `src/app.js`, `src/style.css` | The app and its styles |
+| `src/viewer.js` | The **IDS Viewer** view: unpacks the DTA page, hides the DTA's other pages, sends `.ddl` / `.zip` files to it |
+| `vendor/` | The DTA 2.5.2 build, packed (`dta-viewer.html.gz.b64`) and its facts (`dta-viewer.info.json`) |
 | `ids_extract.py` | Command-line version |
 | `icons/` | Browser-tab and home-screen icons (PNG files kept as base64 text, `*.png.b64`; `build.py` turns them back into PNGs) |
 | `tools/` | `build.js` (Node builder), and helpers to make redacted demo logs, synthetic logs, expected outputs, screenshots and the zip |
-| `tests/` | `python3 -m unittest discover -s tests -v`, `node tests/parser.test.js`, `python3 tests/browser_test.py` |
+| `tests/` | `python3 -m unittest discover -s tests -v`, `node tests/parser.test.js`, `python3 tests/browser_test.py`, `python3 tests/viewer_test.py` (IDS Viewer; needs no real logs) |
 | `docs/USER-GUIDE.md` | How to use the tool |
 
 ## About the tests
