@@ -62,9 +62,12 @@
     state.logs.push(entry);
     return entry;
   }
-  async function addFiles(files) {
+  async function addFiles(files, fromFolder) {
+    var before = files.length;   // IDS Viewer: datalogger files (.ddl / session .zip) go to the viewer, the rest is read as logs below
+    if (window.IDSViewer) files = window.IDSViewer.takeFiles(files, fromFolder);
+    var tookAll = !!before && !files.length;
     files = Array.prototype.filter.call(files, function (f) { return LOG_EXT.test(f.name) && !/^~\$|^\./.test(f.name); });
-    if (!files.length) { status('No .txt, .docx or .pdf files found'); return; }
+    if (!files.length) { if (!tookAll) status('No .txt, .docx or .pdf files found'); return; }
     files.sort(function (a, b) { var x = a.webkitRelativePath || a.name, y = b.webkitRelativePath || b.name; return x < y ? -1 : x > y ? 1 : 0; });
     var first = state.logs.length, n = 0;
     for (var i = 0; i < files.length; i++) {
@@ -638,7 +641,7 @@
     this.setAttribute('aria-expanded', String(open)); this.title = open ? 'Hide the paste panel' : 'Show the paste panel';
   };
   $('fileIn').onchange = function () { addFiles(this.files); };
-  $('dirIn').onchange = function () { addFiles(this.files); };
+  $('dirIn').onchange = function () { addFiles(this.files, true); };
   $('pasteCancel').onclick = clearPaste;
   $('pasteOk').onclick = function () {
     var txt = $('pasteText').value; if (!txt.trim()) return;
