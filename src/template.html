@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'none'">
+<title>Ford IDS Diagnostic Report</title>
+<meta name="robots" content="noindex,nofollow">
+<link rel="icon" href="/ids/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/ids/favicon-32.png" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="/ids/apple-touch-icon.png" sizes="180x180">
+<style>/*CSS*/</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1>Ford IDS <span>Diagnostic Report</span></h1>
+    <button class="primary" id="btnOpen" title="Open one or more log files (.txt, .docx, .pdf)">Open files…</button>
+    <button id="btnFolder" title="Open every log in a folder">Open folder…</button>
+    <span class="sp"></span>
+    <span class="hdrgroup" id="batchBtns">
+      <span class="muted">All logs:</span>
+      <button id="btnBatchCsv" title="One row per log">Summary CSV</button>
+      <button id="btnBatchDtc">DTCs CSV</button>
+      <button id="btnBatchTests">Tests CSV</button>
+      <button id="btnBatchJson">JSON</button>
+      <button id="btnClear" title="Remove all logs from this window">Clear</button>
+    </span>
+    <input type="file" id="fileIn" multiple accept=".txt,.text,.log,.docx,.pdf,text/plain,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden>
+    <input type="file" id="dirIn" webkitdirectory multiple hidden>
+  </header>
+  <div id="main">
+    <aside id="side">
+      <div id="pastePanel" class="ppanel">
+        <div class="ph"><h3>Paste a log</h3><button id="pasteToggle" class="ptog" aria-expanded="true" title="Hide the paste panel">▾</button></div>
+        <div id="pasteBody" class="pbody">
+          <label>Name <input type="text" id="pasteName" placeholder="e.g. [VIN]_IDS Log"></label>
+          <textarea id="pasteText" placeholder="Paste the IDS log text here"></textarea>
+          <div class="row"><span class="sp"></span><button id="pasteCancel">Cancel</button><button class="primary" id="pasteOk">Read log</button></div>
+        </div>
+      </div>
+      <h3>Logs</h3>
+      <div id="logList"></div>
+      <div class="hint" id="sideHint">Drop IDS log files or a folder anywhere on this window.</div>
+    </aside>
+    <section id="content">
+      <div id="welcome">
+        <div class="drop">
+          <h2>Drop Ford IDS session logs here</h2>
+          <p>.txt, .docx or .pdf (for example a Google Doc saved with File → Download), one file, many files, or a whole folder.</p>
+          <p><button class="primary" id="btnOpen2">Open files…</button> <button id="btnFolder2">Open folder…</button></p>
+          <p class="muted small">Or paste a log into the <b>Paste a log</b> panel on the left.</p>
+          <p class="muted small">Everything stays on this computer. This page has no internet access.</p>
+        </div>
+      </div>
+      <div id="view" hidden></div>
+    </section>
+  </div>
+  <footer><span id="status">Ready</span><span class="sp"></span><span class="muted">Ford IDS Diagnostic Report v<span id="ver"></span> · times are as written in the log</span></footer>
+</div>
+<div id="dropShade" hidden><div>Drop to read the logs</div></div>
+<div id="print"></div>
+<script>/*PARSER*/</script>
+<script>/*APP*/</script>
+</body>
+</html>
