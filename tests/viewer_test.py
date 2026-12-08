@@ -1,13 +1,13 @@
-"""Tests for the IDS Viewer (second view = the DTA 2.5.2 Ford IDS page, inside this tool).
-No real logs or recordings are used: recordings are SYNTHETIC (tools/make_synthetic_ddl.py).
+"""Tests for the two pages: Log Viewer (the IDS log report) and Recordings (the DTA 2.5.2 Ford IDS page), and the one way to open a session.
+No real logs or recordings are used: everything is SYNTHETIC (tools/make_synthetic_*.py).
     python3 tests/viewer_test.py                 (builds the page into a temp folder first; needs Python Playwright + Chromium)
 Optional: DTA_INDEX=/path/to/dta/index.html also checks that vendor/ still equals that DTA build.
-Real browser rules apply: the page's own Content-Security-Policy is NOT bypassed (so a blocked frame or script fails the test).
+The page's own Content-Security-Policy is NOT bypassed (a blocked frame or script fails the test).
 """
-import base64, gzip, hashlib, json, os, re, subprocess, sys, tempfile, time
+import base64, gzip, hashlib, json, os, re, subprocess, sys, tempfile, time, zipfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
-import make_synthetic_ddl as M
+import make_synthetic_ddl as D, make_synthetic_log as L, make_synthetic_session as S
 from playwright.sync_api import sync_playwright
 
 checks, errors = [], []
@@ -28,27 +28,41 @@ dta = gzip.decompress(base64.b64decode(open(os.path.join(ROOT, 'vendor', 'dta-vi
 chk('vendor: sha matches vendor/dta-viewer.info.json', hashlib.sha256(dta.encode()).hexdigest()[:16] == info['vendored_sha256_16'], info)
 chk('vendor: is DTA 2.5.2', "window.APP_VERSION = '2.5.2'" in dta and info['source'] == 'DTA 2.5.2')
 chk('vendor: no Google Drive links', 'drive.google.com' not in dta and 'docs.google.com' not in dta)
-chk('vendor: no 17-character VINs', not re.search(r'\b[A-HJ-NPR-Z0-9]{17}\b', dta), re.findall(r'\b[A-HJ-NPR-Z0-9]{17}\b', dta)[:3])
+chk('vendor: no 17-character VINs', not re.search(r'\b[A-HJ-NPR-Z0-9]{17}\b', dta))
 chk('vendor: has the Ford IDS page (tab5) and its engine', 'id="tab5"' in dta and 'id="ids-engine"' in dta and 'f_fileIn' in dta)
 if os.environ.get('DTA_INDEX') and os.path.exists(os.environ['DTA_INDEX']):
     r = subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'vendor_dta.py'), os.environ['DTA_INDEX'], '--check'], capture_output=True, text=True)
     chk('vendor: identical to the DTA build in DTA_INDEX', r.returncode == 0, r.stdout)
 
-# ---------- 2. build ----------
+# ---------- 2. build + synthetic inputs ----------
 tmp = tempfile.mkdtemp()
 out = os.path.join(tmp, 'index.html')
 subprocess.check_call([sys.executable, os.path.join(ROOT, 'build.py')], env=dict(os.environ, BUILD_OUT=out), stdout=subprocess.DEVNULL)
 page = open(out, encoding='utf-8').read()
-chk('build: page has the view switch and the packed viewer', 'id="vwViewer"' in page and 'id="dtaViewerGz"' in page and 'IDSViewer' in page)
+chk('build: page has the two page tabs and the packed viewer', 'id="pgLog"' in page and 'id="pgRec"' in page and 'id="dtaViewerGz"' in page)
 chk('build: CSP still has no network (connect-src none) and no eval', "connect-src 'none'" in page and 'unsafe-eval' not in page)
-ddl, gen, zp = (os.path.join(tmp, n) for n in ('syn.ddl', 'syn_g.ddl', 'syn.zip'))
-open(ddl, 'wb').write(M.build()); open(gen, 'wb').write(M.build(generic=True))
-import zipfile
-with zipfile.ZipFile(zp, 'w', zipfile.ZIP_DEFLATED) as z: z.writestr('#1#######SYNTH~1~TEST~0.0L~FILE_1~1~Synthetic zip drive~0.ddl', M.build())
-txt = os.path.join(tmp, 'other.txt'); open(txt, 'w').write('not an IDS log\n')
-folder = os.path.join(tmp, 'logs'); os.makedirs(folder); open(os.path.join(folder, 'x.ddl'), 'wb').write(M.build())
+def mk(name, **kw):
+    path = os.path.join(tmp, name)
+    if kw.pop('folder', False):
+        os.makedirs(path, exist_ok=True)
+        for n, b in S.files(**kw): open(os.path.join(path, n), 'wb').write(b)
+    else:
+        with zipfile.ZipFile(path, 'w', zipfile.ZIP_DEFLATED) as z:
+            for n, b in S.files(**kw): z.writestr(zipfile.ZipInfo(n, (2026, 3, 4, 10, 30, 0)), b, zipfile.ZIP_DEFLATED)
+    return path
+z3 = mk('three.zip', recordings=3)
+z0 = mk('none.zip', recordings=0)
+zpb = mk('pb.zip', recordings=2, power_balance=1)
+fol = mk('folder_session', recordings=2, folder=True)
+VIN = L.VIN; VIN2 = L.fix_vin('1FTSN1E4_KK900077')
+loose_log = os.path.join(tmp, 'loose_%s_IDS Log.txt' % VIN); open(loose_log, 'w').write(L.build(vin=VIN))
+loose_ddl = os.path.join(tmp, '#1#######%s~12~SYN1~3.5L~FILE_1~1~DATALOGGER~0.ddl' % VIN[-8:]); open(loose_ddl, 'wb').write(D.build())
+only_ddl = os.path.join(tmp, '#1#######%s~12~SYN1~3.5L~FILE_9~1~GENERIC~0.ddl' % VIN[-8:]); open(only_ddl, 'wb').write(D.build(generic=True))
+bad_ddl = os.path.join(tmp, 'broken~recording.ddl'); open(bad_ddl, 'wb').write(D.build()[:3000])      # real header, cut short
+junk_ddl = os.path.join(tmp, 'junk.ddl'); open(junk_ddl, 'wb').write(b'this is not a recording at all')
+side_only = os.path.join(tmp, 'x.cfg'); open(side_only, 'w').write('x')
+b64 = lambda p: base64.b64encode(open(p, 'rb').read()).decode()
 
-# ---------- 3. browser ----------
 with sync_playwright() as p:
     b = p.chromium.launch()
     ctx = b.new_context(viewport={'width': 1440, 'height': 900})        # CSP on
@@ -59,72 +73,161 @@ with sync_playwright() as p:
     pg.on('request', lambda r: not r.url.startswith(('file:', 'data:', 'blob:', 'about:')) and reqs.append(r.url))
     pg.on('dialog', lambda d: d.accept())
     js = pg.evaluate
-    pg.goto('file://' + out)
-    chk('title unchanged', pg.title() == 'Ford IDS Diagnostic Report', pg.title())
-    chk('Report view is the default; report header buttons visible', pg.is_visible('#btnOpen') and pg.is_visible('#btnFolder') and pg.is_visible('#welcome') and not pg.is_visible('#viewerPane'))
-    chk('switch shows Report (on) and IDS Viewer', pg.inner_text('#vwReport') == 'Report' and pg.inner_text('#vwViewer') == 'IDS Viewer' and 'on' in pg.get_attribute('#vwReport', 'class'))
-    chk('viewer is lazy: no frame before first use', js("!document.getElementById('viewerFrame')"))
-    # report still works (paste a text, as the tool always did)
-    pg.fill('#pasteText', 'not an IDS log'); pg.fill('#pasteName', 'paste-check'); pg.click('#pasteOk'); pg.wait_for_timeout(300)
-    chk('report: paste panel still reads a log entry', js("window.IDSApp.state.logs.length") == 1 and js("window.IDSApp.state.logs[0].name") == 'paste-check')
-
-    # --- open the viewer from the switch ---
-    pg.click('#vwViewer')
-    chk('viewer: frame appears and becomes ready', until(lambda: js("window.IDSViewer.state.ready")), js("document.getElementById('viewerMsg').textContent"))
-    chk('viewer: pane visible, report layout hidden', pg.is_visible('#viewerPane') and not pg.is_visible('#main') and js("document.body.classList.contains('vw')") and js("location.hash") == '#viewer')
-    chk('viewer: report-only header buttons hidden (Open files, Open folder, All logs)', not pg.is_visible('#btnOpen') and not pg.is_visible('#btnFolder') and not pg.is_visible('#batchBtns'))
-    fr = pg.frame_locator('#viewerFrame')
+    URL = 'file://' + out
     W = "window.IDSViewer.state.frame.contentWindow"
-    chk('viewer: DTA Ford IDS page is the one showing', js(f"(()=>{{const d={W}.document;return !d.getElementById('tab5').classList.contains('hide') && ['tab1','tab2','tab3','tab4','tab6','tab7','tab8','tab9'].every(i=>d.getElementById(i).classList.contains('hide'))}})()"))
-    chk('viewer: DTA page tabs, title and Other Tools are hidden; Add IDS session is visible', js(f"(()=>{{const d={W}.document,v=e=>e&&e.offsetWidth>0;return !v(d.getElementById('tabs')) && !v(d.querySelector('header h1')) && !v(d.getElementById('dtaOther')) && v(d.getElementById('f_btnOpen'))}})()"))
-    chk('viewer: same DTA version inside', js(f"{W}.APP_VERSION") == '2.5.2')
-    chk('viewer: footer names the DTA version', 'DTA 2.5.2' in pg.inner_text('#vwNote'), pg.inner_text('#vwNote'))
-    # --- load a recording with the viewer's own button ---
-    fr.locator('#f_fileIn').set_input_files(ddl)
-    chk('viewer: synthetic enhanced recording parsed (14 PIDs)', until(lambda: js(f"{W}.__F.sessions.length") == 1) and js(f"{W}.__F.sessions[0].pidCount") == 14, js(f"{W}.__F.sessions.length"))
-    chk('viewer: charts drawn (one canvas per default lane)', until(lambda: js(f"{W}.document.querySelectorAll('#f_plots canvas').length") >= 6), js(f"{W}.document.querySelectorAll('#f_plots canvas').length"))
-    chk('viewer: default key PIDs plotted', js(f"{W}.__F.lanes().map(l=>l.id).sort().join()") == 'EQ_RAT11,MAF,RPM,SHRTFT1,SHRTFT2,VCT_INT_ACT1', js(f"{W}.__F.lanes().map(l=>l.id).join()"))
-    chk('viewer: 14 PID cards in the PIDs list', js(f"{W}.document.querySelectorAll('#f_chList [data-card]').length") == 14)
-    chk('viewer: common time base 20 Hz', abs(js(f"{W}.__F.grid.dt") - 0.05) < 1e-9, js(f"JSON.stringify({W}.__F.grid)"))
-    js(f"{W}.document.getElementById('f_units').value='us'; {W}.document.getElementById('f_units').dispatchEvent(new Event('change',{{bubbles:true}}))")
-    chk('viewer: US units switch works (ECT shown in °F)', until(lambda: '°F' in js(f"{W}.document.querySelector('#f_chList [data-card=\"ECT\"]').textContent")) and js(f"{W}.__F.units") == 'us')
-    js(f"{W}.document.getElementById('f_units').value='metric'; {W}.document.getElementById('f_units').dispatchEvent(new Event('change',{{bubbles:true}}))")
-    # math channel through the DTA's own math presets
-    js(f"(()=>{{const s={W}.document.getElementById('f_preset');if(s&&s.options.length>1){{s.selectedIndex=1;s.dispatchEvent(new Event('change',{{bubbles:true}}))}}}})()")
-    pg.wait_for_timeout(300)
-    chk('viewer: PID overlay / readout / inventory exist', js(f"!!{W}.document.getElementById('f_ovBtn') && !!{W}.document.getElementById('f_readTab') && {W}.document.getElementById('f_pidTab').rows.length>14"))
+    def fresh(hash=''):
+        pg.goto('about:blank'); pg.goto(URL + hash)
+    def tab_text(): return pg.inner_text('#pgRec').replace('\n', ' ')
+    def logs_n(): return js("window.IDSApp.state.logs.length")
+    def recs(): return js("window.IDSSession.state.recs.map(r=>({n:r.name,type:r.type,status:r.status,state:r.state,by:r.matchBy,log:r.logId,label:r.typeLabel}))")
+    def loaded(): return js(f"{W}.__F.sessions.length")
+    def drop(files, frame=False):          # files: [(name, base64, lastModified_ms)]; dispatches a real DragEvent drop
+        tgt = W if frame else 'window'
+        return js("""([files, frame]) => { const w = frame ? window.IDSViewer.state.frame.contentWindow : window;
+          const dt = new w.DataTransfer();
+          files.forEach(([n, b, t]) => { const u = Uint8Array.from(atob(b), c => c.charCodeAt(0)); dt.items.add(new w.File([u], n, {lastModified: t})); });
+          w.dispatchEvent(new w.DragEvent('drop', {dataTransfer: dt, bubbles: true, cancelable: true})); }""", [files, frame])
 
-    # --- the page-level Open files button routes .ddl / .zip into the viewer, from either view ---
-    pg.click('#vwReport'); pg.wait_for_timeout(100)
-    chk('back to Report: report layout, its log list still there', pg.is_visible('#main') and not pg.is_visible('#viewerPane') and js("window.IDSApp.state.logs.length") == 1 and pg.is_visible('#btnOpen'))
-    chk('back to Report: viewer keeps its recording', js(f"{W}.__F.sessions.length") == 1)
-    pg.set_input_files('#fileIn', gen)
-    chk('Open files with a .ddl: view switches to IDS Viewer and loads it', until(lambda: js(f"{W}.__F.sessions.length") == 2) and js("window.IDSViewer.state.view") == 'viewer', js(f"{W}.__F.sessions.length"))
-    chk('  ...generic OBD-II recording: 8 PIDs', js(f"{W}.__F.sessions[1].pidCount") == 8 and js(f"{W}.__F.sessions[1].kind") == 'generic')
-    chk('  ...and the report logs were not touched', js("window.IDSApp.state.logs.length") == 1)
-    pg.set_input_files('#fileIn', zp)
-    chk('Open files with a session .zip: loaded into the IDS Viewer', until(lambda: js(f"{W}.__F.sessions.length") == 3), js(f"{W}.__F.sessions.length"))
-    pg.set_input_files('#dirIn', folder); pg.wait_for_timeout(500)
-    chk('Open folder never sends .ddl to the viewer (folders hold logs)', js(f"{W}.__F.sessions.length") == 3 and js("window.IDSApp.state.logs.length") == 1)
-    pg.click('#vwReport')
-    pg.set_input_files('#fileIn', [txt, ddl]); pg.wait_for_timeout(1200)
-    chk('mixed batch (.txt + .ddl): ddl goes to the viewer, you stay in Report', js(f"{W}.__F.sessions.length") == 4 and js("window.IDSViewer.state.view") == 'report' and js("window.IDSApp.state.logs.length") == 2, (js(f"{W}.__F.sessions.length"), js("window.IDSViewer.state.view")))
-    pg.set_input_files('#fileIn', txt); pg.wait_for_timeout(500)
-    chk('text-only batch still goes to the report as before', js("window.IDSApp.state.logs.length") == 3 and js(f"{W}.__F.sessions.length") == 4)
-    # the viewer's own X (close session) clears its memory
-    pg.click('#vwViewer')
-    js(f"{W}.__F.closeSession()"); pg.wait_for_timeout(300)
-    chk('viewer: closing the session clears the recordings', js(f"{W}.__F.sessions.length") == 0)
-    # direct link
-    pg.goto('file://' + out + '#viewer')
-    chk('link ending in #viewer opens the IDS Viewer directly', until(lambda: js("window.IDSViewer.state.ready")) and pg.is_visible('#viewerPane'))
-    pg.goto('file://' + out)
-    chk('plain link opens the Report view', pg.is_visible('#main') and not pg.is_visible('#viewerPane'))
-    # fit: at 1440 the viewer fills the window under the header, no page scrollbars
-    pg.click('#vwViewer'); until(lambda: js("window.IDSViewer.state.ready"))
-    box = pg.query_selector('#viewerFrame').bounding_box()
-    chk('viewer frame fills the window (1440 wide)', box['width'] >= 1430 and box['height'] > 700, box)
-    chk('no page scrollbar around the viewer', js("document.documentElement.scrollHeight <= window.innerHeight + 1"))
+    # ===== A. the two pages, nothing to choose =====
+    pg.goto(URL)
+    chk('title unchanged', pg.title() == 'Ford IDS Diagnostic Report', pg.title())
+    chk('two default pages: Log Viewer and Recordings (0)', pg.inner_text('#pgLog') == 'Log Viewer' and tab_text() == 'Recordings (0)', tab_text())
+    chk('Log Viewer is the default page; its header buttons are visible', pg.is_visible('#welcome') and pg.is_visible('#btnOpen') and pg.is_visible('#btnFolder') and 'on' in pg.get_attribute('#pgLog', 'class') and not pg.is_visible('#viewerPane'))
+    chk('no old Report / IDS Viewer switch', not pg.query_selector('#vwReport, #vwViewer'))
+    chk('viewer is lazy: no frame before it is needed', js("!document.getElementById('viewerFrame')"))
+    pg.fill('#pasteText', 'not an IDS log'); pg.fill('#pasteName', 'paste-check'); pg.click('#pasteOk'); pg.wait_for_timeout(300)
+    chk('Log Viewer: paste panel still reads a log entry', logs_n() == 1 and js("window.IDSApp.state.logs[0].name") == 'paste-check')
+    pg.click('#btnClear'); pg.wait_for_timeout(200)
+
+    # ===== B. an IDS session .zip with recordings =====
+    pg.set_input_files('#fileIn', z3)
+    chk('session .zip: the log is read into the Log Viewer', until(lambda: logs_n() == 1) and js("window.IDSApp.state.logs[0].res.session.vin") == VIN, logs_n())
+    chk('session .zip with 3 recordings: tab says "Recordings (3)"', until(lambda: tab_text() == 'Recordings (3)'), tab_text())
+    chk('  ...and you stay on the Log Viewer (log came with it)', js("window.IDSViewer.state.page") == 'log' and pg.is_visible('#main'))
+    chk('  ...recordings matched to the log by VIN', all(r['by'] == 'VIN' and r['log'] == js("window.IDSApp.state.logs[0].id") for r in recs()), recs())
+    chk('  ...Log Viewer shows the log (VIN, tests)', VIN in pg.inner_text('#view') and 'Relative Compression' in pg.inner_text('#view'))
+    pg.click('#pgRec')
+    chk('Recordings page opens with the DTA Ford IDS viewer ready', until(lambda: js("window.IDSViewer.state.ready")))
+    chk('  ...all 3 datalogger recordings loaded in it', until(lambda: loaded() == 3), loaded())
+    chk('  ...enhanced (14 PIDs), generic (8 PIDs), enhanced', js(f"{W}.__F.sessions.map(s=>s.pidCount).join()") == '14,8,14', js(f"{W}.__F.sessions.map(s=>s.pidCount).join()"))
+    chk('  ...charts are drawn', until(lambda: js(f"{W}.document.querySelectorAll('#f_plots canvas').length") >= 4))
+    chk('  ...session card lists 3 rows, all "Datalogger recording", all shown', js(f"[...{W}.document.querySelectorAll('#idsRecCard tbody tr')].filter(r=>/Datalogger recording/.test(r.textContent)&&/Shown below/.test(r.textContent)).length") == 3)
+    chk('  ...card says "3 recordings" and names the log it matched', '3 recordings' in js(f"{W}.document.getElementById('idsRecCard').textContent") and VIN in js(f"{W}.document.getElementById('idsRecCard').textContent"))
+    chk('  ...the DTA page tabs, title, Other Tools and its own Add button are hidden', js(f"(()=>{{const d={W}.document,v=e=>e&&e.offsetWidth>0;return !v(d.getElementById('tabs'))&&!v(d.querySelector('header h1'))&&!v(d.getElementById('dtaOther'))&&!v(d.getElementById('f_btnOpen'))}})()"))
+    chk('  ...same DTA version inside', js(f"{W}.APP_VERSION") == '2.5.2')
+    chk('  ...footer names the DTA version', 'DTA 2.5.2' in pg.inner_text('#vwNote'))
+
+    # ===== C. ONE header row =====
+    hb = pg.query_selector('#hdr').bounding_box()
+    items = js(f"[...{W}.document.querySelectorAll('.dta-row1 > *')].filter(e=>e.offsetWidth>0).map(e=>{{const r=e.getBoundingClientRect();return [Math.round(r.left),Math.round(r.top),Math.round(r.bottom)]}})")
+    chk('1440 wide: ONE header row (page tabs and the DTA bar share the same row)', hb['y'] == 0 and hb['height'] <= 46 and items and min(i[0] for i in items) >= hb['x'] + hb['width'] - 2 and all(i[1] < 46 for i in items), (hb, items[:4]))
+    chk('  ...the viewer starts at the top of the window', pg.query_selector('#viewerFrame').bounding_box()['y'] == 0)
+    chk('  ...host header sits above the viewer (not hidden behind it)', js("document.elementFromPoint(100, 20).closest('#hdr') !== null"))
+    pg.set_viewport_size({'width': 1000, 'height': 800}); pg.wait_for_timeout(300)
+    hb2 = pg.query_selector('#hdr').bounding_box(); fb2 = pg.query_selector('#viewerFrame').bounding_box()
+    chk('narrow window (1000): header and DTA bar stack, nothing overlaps', not js("document.body.classList.contains('merged')") and fb2['y'] >= hb2['y'] + hb2['height'] - 1, (hb2, fb2))
+    pg.set_viewport_size({'width': 1440, 'height': 900}); pg.wait_for_timeout(300)
+    chk('back to 1440: one row again', js("document.body.classList.contains('merged')"))
+
+    # ===== D. session with no recordings =====
+    fresh()
+    pg.set_input_files('#fileIn', z0)
+    chk('session with no recordings: log read, tab says "Recordings (0)"', until(lambda: logs_n() == 1) and tab_text() == 'Recordings (0)', tab_text())
+    pg.click('#pgRec'); until(lambda: js("window.IDSViewer.state.ready"))
+    card = lambda: js(f"{W}.document.getElementById('idsRecCard').textContent")
+    chk('  ...Recordings page says there are none in this session', until(lambda: 'No recordings in this session' in card()), card()[:120])
+    chk('  ...the DTA "No IDS session loaded / Spectrum" empty screens are hidden', js(f"(()=>{{const d={W}.document;return !d.getElementById('f_empty').offsetWidth && d.documentElement.classList.contains('ids-norec')}})()"))
+    chk('  ...no error', not js(f"{W}.document.getElementById('idsRecCard').querySelector('.pill.bad')"))
+
+    # ===== E. Power Balance placeholder (+ broken / unknown recordings never crash) =====
+    fresh()
+    pg.set_input_files('#fileIn', zpb)
+    chk('session with a Power Balance recording: tab says "Recordings (3)"', until(lambda: tab_text() == 'Recordings (3)'), tab_text())
+    r = {x['n']: x for x in recs()}
+    pb = [x for x in recs() if x['type'] == 'powerbalance']
+    chk('  ...each recording is detected and labelled (2 datalogger, 1 Power Balance)', sorted(x['type'] for x in recs()) == ['datalogger', 'datalogger', 'powerbalance'], recs())
+    chk('  ...Power Balance is a placeholder, not loaded into the datalogger viewer', pb and pb[0]['status'] == 'placeholder' and pb[0]['state'] == 'placeholder')
+    pg.click('#pgRec'); until(lambda: js("window.IDSViewer.state.ready")); until(lambda: loaded() == 2)
+    chk('  ...the datalogger viewer holds only the 2 datalogger recordings', loaded() == 2, loaded())
+    txt = card()
+    chk('  ...card shows "Power Balance — viewer coming soon"', 'Power Balance \u2014 viewer coming soon' in txt, txt[:300])
+    chk('  ...with its basic info (module, size)', 'PowerBalance' in txt and ' KB' in txt)
+    chk('  ...extension hook: recording types are a list (Power Balance renderer can be plugged in)', js("window.IDSRecordings.TYPES.map(t=>t.id).join()") == 'powerbalance,datalogger,unknown')
+    # a cut-short recording and a junk .ddl
+    fresh()
+    pg.set_input_files('#fileIn', [bad_ddl, junk_ddl, loose_ddl])
+    chk('broken / unknown .ddl files do not break anything: count is 3', until(lambda: tab_text() == 'Recordings (3)'), tab_text())
+    pg.click('#pgRec'); until(lambda: js("window.IDSViewer.state.ready")); until(lambda: loaded() == 1)
+    t3 = {x['n']: x for x in recs()}
+    chk('  ...cut-short recording: "could not be read" with a reason; the good one still loads', t3['broken~recording.ddl']['state'] == 'error' and t3[os.path.basename(loose_ddl)]['state'] == 'loaded', t3)
+    chk('  ...junk file: labelled "type not recognised yet", no failure', t3['junk.ddl']['type'] == 'unknown' and t3['junk.ddl']['state'] == 'placeholder')
+    chk('  ...no recording only (no log): you land on Recordings', js("window.IDSViewer.state.page") == 'rec')
+
+    # ===== F. routing: no choice to make =====
+    fresh()
+    pg.set_input_files('#fileIn', [loose_log, loose_ddl, only_ddl])
+    chk('loose log + loose .ddl files together: log -> Log Viewer, recordings -> Recordings', until(lambda: logs_n() == 1 and tab_text() == 'Recordings (2)'), (logs_n(), tab_text()))
+    chk('  ...match to the log by VIN (last 8 characters)', all(x['by'] == 'VIN' for x in recs()), recs())
+    chk('  ...lands on the Log Viewer', js("window.IDSViewer.state.page") == 'log')
+    fresh()
+    pg.set_input_files('#fileIn', loose_log)
+    chk('loose text log only: Log Viewer, Recordings (0)', until(lambda: logs_n() == 1) and tab_text() == 'Recordings (0)' and js("window.IDSViewer.state.page") == 'log')
+    pg.set_input_files('#fileIn', only_ddl)
+    chk('then one loose .ddl: goes to Recordings, matched to the open log by VIN', until(lambda: tab_text() == 'Recordings (1)') and recs()[0]['by'] == 'VIN' and js("window.IDSViewer.state.page") == 'rec', recs())
+    fresh()
+    pg.set_input_files('#dirIn', fol)
+    chk('session FOLDER (Open folder): log + recordings sorted automatically', until(lambda: logs_n() == 1 and tab_text() == 'Recordings (2)'), (logs_n(), tab_text()))
+    chk('  ...folder name is the session', js("window.IDSSession.state.sessions[0].name") == 'folder_session' and js("window.IDSSession.state.sessions[0].kind") == 'folder')
+    chk('  ...5 setup files (.cfg .val .xml .trs .fbk_xml) are counted, not treated as logs', js("window.IDSSession.state.sessions[0].side") == 5 and logs_n() == 1)
+    fresh()
+    pg.set_input_files('#fileIn', [z3, loose_log])
+    chk('mix: session .zip + a loose log: 2 logs, 3 recordings', until(lambda: logs_n() == 2 and tab_text() == 'Recordings (3)'), (logs_n(), tab_text()))
+    chk('  ...two sessions are kept apart (zip, loose files)', js("window.IDSSession.state.sessions.map(s=>s.kind).join()") == 'zip,loose')
+    # drag and drop (a real drop event, no file dialog)
+    fresh()
+    drop([(os.path.basename(loose_log), b64(loose_log), 1772620000000), (os.path.basename(loose_ddl), b64(loose_ddl), 1772620000000)])
+    chk('drop on the page: log + recording sorted, nothing to choose', until(lambda: logs_n() == 1 and tab_text() == 'Recordings (1)'), (logs_n(), tab_text()))
+    fresh()
+    pg.click('#pgRec'); until(lambda: js("window.IDSViewer.state.ready"))
+    pg.evaluate(f"{W}.dispatchEvent(new {W}.DragEvent('dragenter',{{bubbles:true,cancelable:true}}))")
+    chk('drag over the Recordings page shows the page-wide drop shade (same as the Log Viewer)', not js("document.getElementById('dropShade').hidden"))
+    pg.evaluate("document.getElementById('dropShade').hidden = true")
+    drop([(os.path.basename(z3), b64(z3), 1772620000000)], frame=True)
+    chk('drop ON the Recordings page goes through the same one open path (session zip: log + 3 recordings)', until(lambda: logs_n() == 1 and tab_text() == 'Recordings (3)' and loaded() == 3), (logs_n(), tab_text(), loaded()))
+    pg.evaluate("window.__opened = 0; window.IDSApp.openFiles = () => { window.__opened++; }; 0")
+    js(f"{W}.document.getElementById('f_fileIn').click()")
+    chk('the DTA\'s own "add recording" buttons use the page\'s Open files (one open path)', js("window.__opened") == 1)
+    # matching by time (no VIN in the name)
+    fresh()
+    A = L.build(vin=VIN, day='3/4/2026').encode(); B = L.build(vin=VIN2, day='5/9/2026').encode()
+    ts_b = int(time.mktime((2026, 5, 9, 10, 30, 0, 0, 0, -1)) * 1000)
+    drop([('A_IDS Log.txt', base64.b64encode(A).decode(), ts_b), ('B_IDS Log.txt', base64.b64encode(B).decode(), ts_b), ('some~recording~without~a~vin.ddl', b64(loose_ddl), ts_b)])
+    chk('matching by time when the name has no VIN: recording saved during log B goes with log B', until(lambda: logs_n() == 2 and tab_text() == 'Recordings (1)') and recs()[0]['by'] == 'time' and js("window.IDSApp.state.logs.find(l=>l.id===window.IDSSession.state.recs[0].logId).name") == 'B_IDS Log.txt', recs())
+    # closing / clearing
+    fresh()
+    pg.set_input_files('#fileIn', z3); until(lambda: tab_text() == 'Recordings (3)'); pg.click('#pgRec'); until(lambda: loaded() == 3)
+    js(f"{W}.CapBar.models[5].remove(0)")
+    chk('closing a recording with its X lowers the count: "Recordings (2)"', until(lambda: tab_text() == 'Recordings (2)'), tab_text())
+    pg.click('#pgLog'); pg.click('#btnClear'); pg.wait_for_timeout(300)
+    chk('Clear (all logs) also empties the recordings: "Recordings (0)"', tab_text() == 'Recordings (0)' and logs_n() == 0 and loaded() == 0, (tab_text(), logs_n(), loaded()))
+    fresh('#recordings')
+    chk('link ending in #recordings opens the Recordings page; plain link opens the Log Viewer', until(lambda: js("window.IDSViewer.state.ready")) and pg.is_visible('#viewerPane'))
+    fresh()
+    chk('  ...plain link: Log Viewer', pg.is_visible('#main') and not pg.is_visible('#viewerPane'))
+    # nothing useful dropped
+    pg.set_input_files('#fileIn', side_only); pg.wait_for_timeout(400)
+    chk('only setup files: a clear message, nothing added', 'No IDS files found' in pg.inner_text('#status') and logs_n() == 0 and tab_text() == 'Recordings (0)', pg.inner_text('#status'))
+
+    # ===== G. test data tables (Log Viewer) =====
+    fresh()
+    pg.set_input_files('#fileIn', loose_log); until(lambda: logs_n() == 1)
+    pg.click('#view [data-tab="tests"]') if pg.query_selector('#view [data-tab="tests"]') else pg.click('#tabs button[data-tab="tests"]')
+    chk('Relative Compression rows are shown as a plain table in the Tests view (CYL 1..6, CYL 3 = -9 %)', js("[...document.querySelectorAll('#view table.ttab')].some(t=>t.rows.length===7 && /CYL 3/.test(t.textContent) && /-9 %/.test(t.textContent))"))
+    chk('  ...other logged values (Mean Cranking) in a small table', js("[...document.querySelectorAll('#view table.ttab')].some(t=>/Mean Cranking/.test(t.textContent)&&/259/.test(t.textContent))"))
+    d = js("window.IDSTestTables.detect({details:['x','Cyl   RPM   Val','1   800   3.2','2   810   3.3','3   805   3.1']})")
+    chk('  ...plain delimited rows (columns split by spaces/tabs/|) are detected too', len(d) == 1 and d[0]['cols'] == ['Cyl', 'RPM', 'Val'] and len(d[0]['rows']) == 3, d)
+    chk('  ...ordinary lines give no table', js("window.IDSTestTables.detect({details:['(PCM) Part Number = X','a','b','c']}).length") == 0)
+    chk('  ...hook exists for a nicer per-test view', js("Array.isArray(window.IDSTestTables.renderers)"))
     b.close()
 
 chk('no network requests (nothing leaves the page)', not reqs, reqs)

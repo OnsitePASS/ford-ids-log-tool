@@ -51,14 +51,14 @@ def series(ticks, vals, buf_ms):
     return h + body + struct.pack('<IIIi', 0, 0, 0, 0)
 
 
-def build(generic=False, seconds=60, hz=20):
+def build(generic=False, seconds=60, hz=20, module=None, index=0):
     names = GENERIC if generic else [p[0] for p in PIDS]
     chosen = [p for p in PIDS if p[0] in names]
     trigger = 5_000_000                       # arbitrary tick base (ms)
     pre, post = 12000, 108000
     out = bytearray()
-    out += s8('OBD2' if generic else 'Engine')
-    out += struct.pack('<IIIIiI', 0, trigger, pre, post, -1, 5 if generic else 4)
+    out += s8(module or ('OBD2' if generic else 'Engine'))
+    out += struct.pack('<IIIIiI', index, trigger, pre, post, -1, 5 if generic else 4)
     out += struct.pack('<I', len(chosen))
     for k, (mn, longname, conv, cat, uname, fn, raw) in enumerate(chosen):
         poll = 0.1 if generic else 1.0 / hz
