@@ -1,0 +1,78 @@
+# Builds the Ford IDS log tool with build.py and publishes it to GitHub Pages.
+#   main            -> https://onsitepass.github.io/ford-ids-log-tool/
+#   any other branch -> https://onsitepass.github.io/ford-ids-log-tool/branches/<branch>/
+# One-time setup: repo Settings > Pages > Source = "GitHub Actions".
+name: Build and publish preview
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+  actions: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Build main and every branch into one site
+        run: |
+          set -euo pipefail
+          mkdir -p site/branches
+          build_ref() {  # $1 = git ref, $2 = output folder
+            rm -rf /tmp/src && mkdir -p /tmp/src
+            git archive "$1" | tar -x -C /tmp/src
+            if [ -f /tmp/src/build.py ]; then
+              mkdir -p "$2"
+              (cd /tmp/src && BUILD_OUT="$GITHUB_WORKSPACE/$2/index.html" python3 build.py)
+              # fallback: a build.py that ignores BUILD_OUT writes index.html in the source folder
+              [ -f "$GITHUB_WORKSPACE/$2/index.html" ] || cp /tmp/src/index.html "$GITHUB_WORKSPACE/$2/index.html"
+              return 0
+            fi
+            echo "skip $1: no build.py"
+          }
+          build_ref origin/main site
+          for ref in $(git for-each-ref --format='%(refname:strip=3)' refs/remotes/origin | grep -v -E '^(HEAD|main)$'); do
+            name="${ref//\//-}"
+            build_ref "origin/$ref" "site/branches/$name" || echo "branch $ref failed to build"
+          done
+          # simple index of the branch previews
+          { echo '<!doctype html><meta charset=utf-8><title>IDS branch previews</title><h1>IDS branch previews</h1><ul>';
+            for d in site/branches/*/; do [ -d "$d" ] && n=$(basename "$d") && echo "<li><a href=\"$n/\">$n</a></li>"; done;
+            echo '</ul><p><a href="../">main</a></p>'; } > site/branches/index.html
+          find site -name index.html | xargs ls -l
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
+
+  # Pages only deploys from main by default, so a push to another branch asks main's workflow to rebuild everything.
+  redeploy-from-main:
+    needs: build
+    if: github.ref != 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ask main to rebuild and publish (includes this branch)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run pages.yml --ref main --repo "$GITHUB_REPOSITORY"
