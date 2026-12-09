@@ -261,8 +261,6 @@ body.merged header>button.closebtn{background:transparent;border-color:#ffb020;c
 .gmenu .gm-d{font-size:12px;color:var(--muted);margin:5px 2px 2px}
 body.pg-rec #gearWrap{display:none}
 body.pg-pb #batchBtns{display:none}
-body.nosess #side{display:none}
-body.nosess #main{grid-template-columns:minmax(0,1fr)}
 #nolog{display:flex;align-items:center;justify-content:center;height:100%;padding:20px}
 #nolog[hidden],#welcome[hidden]{display:none}
 button.big{font-size:15px;padding:9px 26px;font-weight:650}
@@ -275,7 +273,6 @@ button.big{font-size:15px;padding:9px 26px;font-weight:650}
 #advBody[hidden]{display:none}
 .advblock{margin:0 0 12px}.advblock:last-child{margin-bottom:0}
 .advblock p{margin:5px 2px 0}
-#advBody .ppanel{margin:0;background:var(--panel)}
 .sessinfo{color:var(--text);font-weight:600;overflow:hidden;text-overflow:ellipsis}
 .sessinfo[hidden]{display:none}
 .sessinfo .svin{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-weight:650}
@@ -332,6 +329,14 @@ button.big{font-size:15px;padding:9px 26px;font-weight:650}
   </header>
   <div id="main">
     <aside id="side">
+      <div id="pastePanel" class="ppanel">
+        <div class="ph"><h3>Paste a log</h3><button id="pasteToggle" class="ptog" aria-expanded="true" title="Hide the paste panel">▾</button></div>
+        <div id="pasteBody" class="pbody">
+          <label>Name <input type="text" id="pasteName" placeholder="e.g. [VIN]_IDS Log"></label>
+          <textarea id="pasteText" placeholder="Paste the IDS log text here"></textarea>
+          <div class="row"><span class="sp"></span><button id="pasteCancel">Cancel</button><button class="primary" id="pasteOk">Read log</button></div>
+        </div>
+      </div>
       <h3>Logs</h3>
       <div id="logList"></div>
       <div class="hint" id="sideHint">Drop IDS log files or a folder anywhere on this window.</div>
@@ -342,6 +347,7 @@ button.big{font-size:15px;padding:9px 26px;font-weight:650}
           <h2>Drop an IDS session here</h2>
           <p>Drop the session .zip or its folder anywhere on this window. The <b>Log Viewer</b> fills from the session log, and any recordings fill <b>Recordings</b> (datalogger) and <b>Power Balance</b>.</p>
           <p><button class="primary big" id="btnOpen2" title="Pick an IDS session .zip. You can also drop a .zip or a folder on this window.">Open IDS Session</button></p>
+          <p class="muted small">Or paste a log into the <b>Paste a log</b> panel on the left.</p>
           <p class="muted small">You do not pick a page: the session fills each page by itself.</p>
           <hr class="advdiv">
           <div class="adv">
@@ -350,16 +356,6 @@ button.big{font-size:15px;padding:9px 26px;font-weight:650}
               <div class="advblock">
                 <button id="btnOpen">Open files…</button>
                 <p class="muted small">Import individual files instead of a whole session: IDS log text, Word or PDF copies of a log, or single recordings (.ddl/.pbl). Use this only when you don't have the session .zip or folder.</p>
-              </div>
-              <div class="advblock">
-        <div id="pastePanel" class="ppanel">
-          <div class="ph"><h3>Paste a log</h3><button id="pasteToggle" class="ptog" aria-expanded="true" title="Hide the paste panel">▾</button></div>
-          <div id="pasteBody" class="pbody">
-            <label>Name <input type="text" id="pasteName" placeholder="e.g. [VIN]_IDS Log"></label>
-            <textarea id="pasteText" placeholder="Paste the IDS log text here"></textarea>
-            <div class="row"><span class="sp"></span><button id="pasteCancel">Cancel</button><button class="primary" id="pasteOk">Read log</button></div>
-          </div>
-        </div>
               </div>
             </div>
           </div>

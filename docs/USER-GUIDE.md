@@ -45,7 +45,7 @@ You can also download a whole Drive folder: right-click the folder in Drive and 
 1. Open **IDS Log Extractor.html** from your **IDS-Log-Extractor** folder.
 2. Drag one or more log files from **Downloads** onto the window. Or click **Open IDS Session** (a session `.zip`), or open **Advanced** on the center card and click **Open files…** to pick individual files in **Downloads**.
 3. To read every log in a folder, click the **gear** (Settings, far right of the header) and choose **Open folder…** ("Open a folder that contains an IDS session or several files"). Sub-folders are included.
-4. To read a log you copied from somewhere else, open **Advanced** on the center card and use **Paste a log**. (Close the current session first if one is open.)
+4. To read a log you copied from somewhere else, use the **Paste a log** panel at the top of the left column. It is open when the page loads.
    - Paste the text into the large box.
    - Type a name, for example `[VIN]_IDS Log`.
    - Click **Read log**.
