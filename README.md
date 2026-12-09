@@ -78,11 +78,16 @@ How the DTA page gets in: `tools/vendor_dta.py <dta index.html>` packs a DTA bui
 
 ### Power Balance recordings (`.pbl`)
 
-Read from real files (two sessions, 5.0L and 6.0L V8): all little-endian int32. Header: samples per channel `N`, number of cylinders, first time (ms from the trigger, negative), last time (ms), trigger sample index. Then 13 blocks of `N` (value, time ms) pairs with one int32 between blocks; those numbers are the cylinder numbers in firing order, `-1` for unused slots. The last block is engine RPM. About 5 samples a second, about 10 s before and 5 s after the trigger. Today the Recordings page shows the header facts (cylinders, samples, window, rpm). Still to confirm against IDS before drawing it: which block goes with which cylinder number (the number before or after a block), and what the value unit is.
+Read from real files (little-endian int32). Header: samples per channel `N`, number of cylinders, first time (ms from the trigger, negative), last time (ms), trigger sample index. Then channel blocks of `N` (value, time ms) pairs. After each block comes an int32 cylinder number (`-1` for an unused slot); the last block is engine RPM. About 5 samples a second, about 10 s before and 5 s after the trigger. No unit is stored, so the axis says "Balance (IDS units)".
 
-### Adding a Power Balance viewer later
+The Recordings page draws each `.pbl` in its own tab (`src/powerbalance.js`): a running graph (the current sample in blue, the last N samples as gray persistence, a green 0 line, IDS range -60 to +40 or auto-zoom), the RPM box and 0-6000 bar, Play/Pause at 0.5x/1x/2x/4x, a scrub slider with the trigger mark, step back/forward, and a summary (average, min, max, spread per cylinder over the whole recording, before/after the trigger, or a typed range) with a neutral "lowest/highest contribution" mark.
 
-All recording kinds are one list, `TYPES` in `src/recordings.js`. The Power Balance entry is a placeholder (`status: 'placeholder'`). To add the viewer: make its `detect()` match the real files, set `status: 'viewer'`, and give it `load(rec)` and `render(rec, el)`. `session.js`, the tab count and the Session recordings card already go through that list. What is still needed: **a screenshot of how IDS shows one of these Power Balance recordings** (same session), so the cylinder labels and units can be matched before drawing it.
+**Column order.** "IDS order" (the default) is the cylinder order stored in the file. "Firing order" comes from a small built-in table keyed by the engine in the session `.cfg` (`ENGINES` in `src/powerbalance.js`; today `5.0L = 1-3-7-2-6-5-4-8`, from ALLDATA). For an engine not in the table the user types a firing order once and it is kept in the browser (`localStorage`, one entry per engine). The viewer says which order is showing, and says when the two are the same. In the real 5.0L session used for development the stored order is 1-3-7-2-6-5-4-8, so the two match there.
+
+### Adding another recording kind
+
+All recording kinds are one list, `TYPES` in `src/recordings.js`. A kind has `detect()`, a `status` (`viewer` or `placeholder`) and info rows; `session.js`, the tab count and the Session recordings card already go through that list.
+
 
 ### Test data tables (Log Viewer)
 
@@ -105,7 +110,8 @@ One-time setup (only the repo owner can do it): **Settings > Pages > Build and d
 | `src/parser.js` | Log parser (same logic as `ids_extract.py`) |
 | `src/app.js`, `src/style.css` | The app and its styles |
 | `src/session.js` | One way to open anything: sorts a session (.zip, folder, loose files) into logs and recordings, matches recordings to logs |
-| `src/recordings.js` | Recording types (Datalogger, Power Balance placeholder, unknown) and their basic info |
+| `src/recordings.js` | Recording types (Datalogger, Power Balance, unknown) and their basic info |
+| `src/powerbalance.js` | Power Balance reader, player, summary and viewer (column-order switch included) |
 | `src/viewer.js` | The two pages, the shared header row, and the Recordings page (unpacks the DTA page, the Session recordings card) |
 | `src/testtables.js` | Plain tables for test data the log writes as rows (and the hook for a nicer view) |
 | `vendor/` | The DTA 2.5.2 build, packed (`dta-viewer.html.gz.b64`) and its facts (`dta-viewer.info.json`) |
