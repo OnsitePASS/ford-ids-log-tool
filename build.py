@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build the Ford IDS Diagnostic Report (IDS log tool) into one offline page.
 
-Inlines src/style.css, src/parser.js and src/app.js into src/template.html, writes index.html
+Inlines src/style.css, src/parser.js, src/testtables.js, src/recordings.js, src/session.js, src/viewer.js, src/app.js and the vendored IDS Viewer (vendor/) into src/template.html, writes index.html
 next to this file, and copies the icons from icons/ beside it. Same result as tools/build.js
 (which needs Node and writes "IDS Log Extractor.html").
 
@@ -21,7 +21,19 @@ def put(marker, content):
     html = html[:i] + re.sub(r'</script', r'<\\/script', content, flags=re.I) + html[i + len(marker):]
 put('/*CSS*/', rd('style.css'))
 put('/*PARSER*/', rd('parser.js'))
+put('/*TESTTABLES*/', rd('testtables.js'))
+put('/*POWERBALANCE*/', rd('powerbalance.js'))
+put('/*RECORDINGS*/', rd('recordings.js'))
+put('/*SESSION*/', rd('session.js'))
+put('/*VIEWER*/', rd('viewer.js'))
 put('/*APP*/', rd('app.js'))
+# IDS Viewer: the DTA Ford IDS page, gzip + base64 text (made by tools/vendor_dta.py). See vendor/dta-viewer.info.json.
+_vend = os.path.join(here, 'vendor')
+def _vread(n):
+    p = os.path.join(_vend, n)
+    return open(p, encoding='ascii' if n.endswith('.b64') else 'utf-8').read().strip() if os.path.exists(p) else ''
+put('/*DTAGZ*/', _vread('dta-viewer.html.gz.b64'))
+put('/*VIEWERINFO*/', _vread('dta-viewer.info.json') or '{}')
 out = os.environ.get('BUILD_OUT') or os.path.join(here, 'index.html')
 os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
 with open(out, 'w', encoding='utf-8', newline='') as fh:

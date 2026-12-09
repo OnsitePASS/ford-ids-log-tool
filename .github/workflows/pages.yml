@@ -47,7 +47,7 @@ jobs:
             build_ref "origin/$ref" "site/branches/$name" || echo "branch $ref failed to build"
           done
           # simple index of the branch previews
-          { echo '<!doctype html><meta charset=utf-8><title>IDS branch previews</title><h1>IDS branch previews</h1><ul>';
+          { echo '<!doctype html><meta charset=utf-8><meta name="robots" content="noindex, nofollow"><title>IDS branch previews</title><h1>IDS branch previews</h1><ul>';
             for d in site/branches/*/; do [ -d "$d" ] && n=$(basename "$d") && echo "<li><a href=\"$n/\">$n</a></li>"; done;
             echo '</ul><p><a href="../">main</a></p>'; } > site/branches/index.html
           find site -name index.html | xargs ls -l
