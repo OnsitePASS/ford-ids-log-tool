@@ -62,15 +62,28 @@
     state.logs.push(entry);
     return entry;
   }
-  async function addFiles(files) {
+  async function addFiles(files, fromFolder) {
+    // One way to open anything: session.js sorts a session .zip, a folder, or loose files into logs (read below, shown in the
+    // Log Viewer) and .ddl recordings (shown on the Recordings page). Nothing to choose.
+    var ctx = null;
+    if (window.IDSSession) {
+      status('Opening…');
+      ctx = await window.IDSSession.intake(files, fromFolder);
+      if (ctx.empty) { status('No IDS files found. Open a session .zip or folder, or log files (.txt, .docx, .pdf) and recordings (.ddl)'); return; }
+      files = ctx.logFiles;
+    }
     files = Array.prototype.filter.call(files, function (f) { return LOG_EXT.test(f.name) && !/^~\$|^\./.test(f.name); });
-    if (!files.length) { status('No .txt, .docx or .pdf files found'); return; }
-    files.sort(function (a, b) { var x = a.webkitRelativePath || a.name, y = b.webkitRelativePath || b.name; return x < y ? -1 : x > y ? 1 : 0; });
+    if (!files.length) {
+      if (ctx) { window.IDSSession.commit(ctx, [], state.logs); status('Added ' + ctx.recs.length + ' recording(s) to Recordings'); }
+      else status('No .txt, .docx or .pdf files found');
+      return;
+    }
+    files.sort(function (a, b) { var x = a.webkitRelativePath || a.idsPath || a.name, y = b.webkitRelativePath || b.idsPath || b.name; return x < y ? -1 : x > y ? 1 : 0; });
     var first = state.logs.length, n = 0;
     for (var i = 0; i < files.length; i++) {
       var f = files[i];
       status('Reading ' + f.name + ' (' + (i + 1) + ' of ' + files.length + ')…');
-      var entry = { id: ++state.seq, name: f.name, res: null, error: null };
+      var entry = { id: ++state.seq, name: f.name, res: null, error: null, container: f.idsContainer };
       try {
         var buf = new Uint8Array(await f.arrayBuffer());
         entry.res = await P.extractBytes(f.name, buf);
@@ -82,11 +95,12 @@
     if (state.sel === -1 && state.logs.length === 1) state.sel = 0;
     render();
     var bad = state.logs.slice(first).filter(function (l) { return l.error; }).length;
-    status('Read ' + n + ' file(s)' + (bad ? ', ' + bad + ' could not be read' : ''));
+    status('Read ' + n + ' file(s)' + (bad ? ', ' + bad + ' could not be read' : '') + (ctx && ctx.recs.length ? ' · ' + ctx.recs.length + ' recording(s) added to Recordings' : ''));
+    if (ctx) window.IDSSession.commit(ctx, state.logs.slice(first), state.logs);
   }
   function walkEntry(entry, out) {
     return new Promise(function (resolve) {
-      if (entry.isFile) { entry.file(function (f) { out.push(f); resolve(); }, function () { resolve(); }); }
+      if (entry.isFile) { entry.file(function (f) { try { f.idsPath = String(entry.fullPath || '').replace(/^\/+/, ''); } catch (e) { } out.push(f); resolve(); }, function () { resolve(); }); }
       else if (entry.isDirectory) {
         var rd = entry.createReader(), all = [];
         var next = function () {
@@ -107,6 +121,7 @@
       for (var i = 0; i < dt.items.length; i++) { var e = dt.items[i].webkitGetAsEntry && dt.items[i].webkitGetAsEntry(); if (e) ents.push(e); }
       for (var j = 0; j < ents.length; j++) await walkEntry(ents[j], files);
     } else files = Array.prototype.slice.call(dt.files || []);
+    if (!files.length && dt.files && dt.files.length) files = Array.prototype.slice.call(dt.files);
     if (!files.length && dt.getData) {
       var txt = dt.getData('text/plain');
       if (txt) { addParsed('Dropped text', function () { return P.parseLog(txt, 'Dropped text', 'txt'); }); state.sel = state.logs.length - 1; render(); return; }
@@ -201,7 +216,8 @@
       var end = t.end ? esc(fmtTs(t.end)) : '';
       var facts = Object.keys(t.facts).map(function (k) { return '<div><span class="muted">' + esc(k) + ':</span> ' + esc(t.facts[k].join(' | ')) + '</div>'; }).join('');
       var det = t.details.length ? '<details class="raw"><summary>' + t.details.length + ' logged line(s)</summary><pre>' + esc(t.details.join('\n')) + '</pre></details>' : '';
-      var info = (t.summary ? '<div>' + esc(t.summary) + '</div>' : '') + facts + (t.dtc_read_ids.length ? '<div class="muted small">DTC reads: ' + esc(t.dtc_read_ids.join(', ')) + '</div>' : '') + det;
+      var tabs = window.IDSTestTables ? window.IDSTestTables.html(t, esc, r.tests) : '';
+      var info = (t.summary ? '<div>' + esc(t.summary) + '</div>' : '') + facts + tabs + (t.dtc_read_ids.length ? '<div class="muted small">DTC reads: ' + esc(t.dtc_read_ids.join(', ')) + '</div>' : '') + det;
       h += '<tr><td class="ln">' + esc(t.test_id) + '</td><td><b>' + esc(t.name) + '</b><div class="muted small">' + esc(t.category.replace(/_/g, ' ')) + ' · line ' + esc(t.start_line) + '</div></td><td class="nw">' + esc(fmtTs(t.start)) + '</td><td class="nw">' + end + '</td><td class="nw">' + (t.duration_seconds !== null ? esc(fmtDur(t.duration_seconds)) : '') + '</td><td>' + (t.result ? '<b>' + esc(t.result) + '</b><div class="muted small">line ' + esc(t.result_line) + '</div>' : '') + '</td><td>' + (info || '<span class="muted">—</span>') + '</td></tr>';
     });
     return h + '</tbody></table></div>';
@@ -383,10 +399,12 @@
     return h;
   }
   function render() {
-    var any = state.logs.length > 0;
-    $('welcome').hidden = any; $('view').hidden = !any;
-    $('welcome').style.display = any ? 'none' : '';
+    var any = state.logs.length > 0, sess = !!(window.IDSSession && (window.IDSSession.state.sessions.length || window.IDSSession.state.recs.length));
+    $('welcome').hidden = any || sess; $('view').hidden = !any;
+    $('welcome').style.display = any || sess ? 'none' : '';
+    $('nolog').hidden = any || !sess;
     $('batchBtns').style.visibility = okLogs().length ? 'visible' : 'hidden';
+    if (window.IDSViewer && window.IDSViewer.chrome) window.IDSViewer.chrome();
     renderList();
     if (!any) return;
     if (state.sel >= state.logs.length) state.sel = state.logs.length - 1;
@@ -630,15 +648,25 @@
   function openFolder() { $('dirIn').value = ''; $('dirIn').click(); }
   function clearPaste() { $('pasteText').value = ''; $('pasteName').value = ''; }
   $('ver').textContent = P.PARSER_VERSION;
-  $('btnOpen').onclick = openFiles; $('btnOpen2').onclick = openFiles;
-  $('btnFolder').onclick = openFolder; $('btnFolder2').onclick = openFolder;
+  function openSession() { $('sessIn').value = ''; $('sessIn').click(); }
+  $('btnOpen').onclick = openFiles; $('btnOpen2').onclick = openSession;
+  $('sessIn').onchange = function () { addFiles(this.files); };
+  /* Advanced (folded away until clicked): Open files and Paste a log */
+  $('advToggle').onclick = function () { setAdvanced($('advBody').hidden); };
+  function setAdvanced(open) { $('advBody').hidden = !open; $('advToggle').setAttribute('aria-expanded', String(open)); $('advToggle').querySelector('.car').textContent = open ? '\u25BE' : '\u25B8'; }
+  /* Settings (gear, far right): Open folder */
+  function gearOpen(on) { $('gearMenu').hidden = !on; $('btnGear').setAttribute('aria-expanded', String(on)); }
+  $('btnGear').onclick = function (ev) { ev.stopPropagation(); gearOpen($('gearMenu').hidden); };
+  $('btnFolder').onclick = function () { gearOpen(false); openFolder(); };
+  document.addEventListener('click', function (ev) { if (!$('gearMenu').hidden && !ev.target.closest('#gearWrap')) gearOpen(false); });
+  document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') { gearOpen(false); if (!$('dlgClose').hidden) $('dlgCancel').click(); } });
   $('pasteToggle').onclick = function () {
     var open = $('pasteBody').hidden;          // panel is open on page load; this only folds it
     $('pasteBody').hidden = !open; this.textContent = open ? '▾' : '▸';
     this.setAttribute('aria-expanded', String(open)); this.title = open ? 'Hide the paste panel' : 'Show the paste panel';
   };
   $('fileIn').onchange = function () { addFiles(this.files); };
-  $('dirIn').onchange = function () { addFiles(this.files); };
+  $('dirIn').onchange = function () { addFiles(this.files, true); };
   $('pasteCancel').onclick = clearPaste;
   $('pasteOk').onclick = function () {
     var txt = $('pasteText').value; if (!txt.trim()) return;
@@ -651,7 +679,26 @@
   $('btnBatchDtc').onclick = function () { exportBatch('dtcs'); };
   $('btnBatchTests').onclick = function () { exportBatch('tests'); };
   $('btnBatchJson').onclick = function () { exportBatch('json'); };
-  $('btnClear').onclick = function () { if (!state.logs.length || confirm('Remove all ' + state.logs.length + ' log(s) from this window? Your files are not touched.')) { state.logs = []; state.sel = -1; render(); status('Cleared'); } };
+  /* Close Session: clears everything this window holds (logs, recordings, Power Balance, the recordings viewer's memory) after a confirm */
+  function confirmClose() {
+    return new Promise(function (res) {
+      var d = $('dlgClose'), done = function (v) { d.hidden = true; $('dlgOk').onclick = $('dlgCancel').onclick = null; res(v); };
+      d.hidden = false; $('dlgOk').onclick = function () { done(true); }; $('dlgCancel').onclick = function () { done(false); }; $('dlgCancel').focus();
+    });
+  }
+  function sessionOpen() { return !!(state.logs.length || (window.IDSSession && (window.IDSSession.state.sessions.length || window.IDSSession.state.recs.length))); }
+  function closeSession() {
+    state.logs = []; state.sel = -1; state.tab = 'overview'; clearPaste();
+    if (window.IDSSession) window.IDSSession.clear();
+    if (window.IDSViewer) window.IDSViewer.reset();
+    setAdvanced(false); render(); status('Session closed');
+  }
+  $('btnClose').onclick = async function () {
+    if (!sessionOpen()) return;
+    var nl = state.logs.length, nr = window.IDSSession ? window.IDSSession.state.recs.length : 0;
+    $('dlgText').textContent = 'This clears the ' + (nl ? nl + ' log' + (nl === 1 ? '' : 's') : 'log') + (nr ? ', the ' + nr + ' recording' + (nr === 1 ? '' : 's') + ' and Power Balance' : '') + ' from this window and from memory, and returns to the start screen. Your files are not touched.';
+    if (await confirmClose()) closeSession();
+  };
   $('logList').onclick = function (ev) {
     var rm = ev.target.closest('[data-rm]');
     if (rm) { var k = +rm.getAttribute('data-rm'); state.logs.splice(k, 1); if (state.sel >= k) state.sel = Math.max(state.logs.length > 1 ? -1 : 0, state.sel - 1); render(); return; }
@@ -683,6 +730,7 @@
   window.addEventListener('dragover', function (e) { e.preventDefault(); });
   window.addEventListener('drop', function (e) { dragDepth = 0; onDrop(e); });
   document.addEventListener('click', function (e) { document.querySelectorAll('details.pmenu[open]').forEach(function (d) { if (!d.contains(e.target)) d.open = false; }); });
-  window.IDSApp = { state: state, addFiles: addFiles, render: render, printReport: printReport, printScan: printScan, scanPages: scanPages, overviewReport: overviewReport, exportBatch: exportBatch, exportLog: exportLog };
+  function showDrop() { dragDepth = 0; $('dropShade').hidden = false; }
+  window.IDSApp = { openSession: openSession, closeSession: closeSession, sessionOpen: sessionOpen, openFiles: openFiles, openFolder: openFolder, onDrop: onDrop, showDrop: showDrop, state: state, addFiles: addFiles, render: render, printReport: printReport, printScan: printScan, scanPages: scanPages, overviewReport: overviewReport, exportBatch: exportBatch, exportLog: exportLog };
   render();
 })();

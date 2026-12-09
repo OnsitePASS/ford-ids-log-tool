@@ -116,6 +116,41 @@ footer{display:flex;align-items:center;gap:14px;padding:0 12px;font-size:12px;co
 .vinopt:has(input:checked){border-color:var(--accent);background:var(--accent2)}
 .vinask .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .vinok{background:var(--ok);color:var(--oktext);border-radius:8px;padding:6px 10px;margin:2px 0 10px;font-size:12.5px}
+/* Pages: Log Viewer / Recordings (the DTA Ford IDS page runs in #viewerFrame) */
+.vsw{display:inline-flex;border:1px solid var(--line);border-radius:7px;overflow:hidden;margin-right:8px;flex:none}
+.vsw button{border:0;border-radius:0;background:var(--panel);padding:4px 12px;font-weight:600}
+.vsw button+button{border-left:1px solid var(--line)}
+.vsw button.on{background:var(--accent);color:#fff}
+#main[hidden],#viewerPane[hidden],.vmsg[hidden]{display:none}
+#viewerPane{position:relative;min-height:0;background:var(--bg);display:flex;flex-direction:column}
+#viewerPane iframe{display:block;width:100%;flex:1 1 auto;min-height:0;border:0;background:var(--bg)}
+/* a message line above the viewer, never on top of it (it used to cover the frame and block every click) */
+.vmsg{flex:none;padding:6px 14px;color:var(--muted);font-size:13px;border-bottom:1px solid var(--line);background:var(--panel)}
+.vmsg.err{color:var(--errtext);background:var(--err)}
+body.merged #viewerPane>.vmsg:not(:only-child){order:2;border-bottom:0;border-top:1px solid var(--line)}
+#viewerPane>.vmsg:only-child{flex:1;display:flex;align-items:center;justify-content:center;border:0;background:none}
+body.pg-rec #batchBtns{display:none}
+.vwonly{display:none}
+body.pg-rec .vwonly{display:inline}
+/* Recordings page, wide window: the header and the DTA bar share ONE dark row (header floats over the left of the DTA bar) */
+body.merged header{position:absolute;left:0;top:0;width:max-content;max-width:60vw;height:36px;z-index:6;background:#14212e;border:0;box-shadow:none;color:#cfd9e2;padding:0 6px 0 12px}
+body.merged header h1{color:#fff;font-size:14px}
+body.merged header h1 span{color:#7fb6ff}
+body.merged header .sp{display:none}
+body.merged #viewerPane{grid-row:1 / 3}
+body.merged .vsw{background:#0d1721;border-color:#3b536a}
+body.merged .vsw button{background:transparent;color:#cfd9e2;font-weight:500;padding:3px 10px}
+body.merged .vsw button+button{border-left-color:#3b536a}
+body.merged .vsw button.on{background:#f3f5f7;color:#14212e}
+body.merged header>button{background:#1e3246;border-color:#3b536a;color:#e6edf3;padding:3px 9px}
+body.merged header>button.primary{background:#2f8fff;border-color:#2f8fff;color:#fff}
+/* test data tables (Log Viewer, Tests) */
+.ttabs{display:flex;flex-wrap:wrap;gap:8px 18px;margin:6px 0 4px}
+.ttab{border-collapse:collapse;font-size:12px;background:var(--panel);border:1px solid var(--line)}
+.ttab caption{caption-side:top;text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.5px;color:var(--muted);padding:2px 0}
+.ttab th,.ttab td{border-bottom:1px solid var(--line);padding:2px 10px;text-align:left}
+.ttab th{background:var(--panel2);font-weight:600}
+.ttab td.num{text-align:right;font-variant-numeric:tabular-nums}
 #print{display:none}
 /* ---------------- printable one-page report ---------------- */
 @page{size:letter;margin:.35in}
@@ -194,3 +229,58 @@ table.ml .ok{color:var(--oktext);margin-left:8px}
   #print .sr-page{break-after:page;page-break-after:always;overflow:hidden}
   #print .sr-page:last-child{break-after:auto;page-break-after:auto}
 }
+/* ---- 2.1: three pages, Close Session, Settings at the far right, Advanced section ---- */
+.vsw button.zero{color:var(--muted);background:var(--panel2);font-weight:500}
+.vsw button.zero.on{background:#e4e8ee;color:#3b4658;font-weight:600}
+.vsw button.nosess{background:#ffe7c9;color:#8a4300}
+.vsw button.nosess.on{background:#ffd7a3;color:#6b3300}
+body.merged .vsw button.zero{background:transparent;color:#7f90a1}
+body.merged .vsw button.zero.on{background:#c9d3dd;color:#14212e}
+body.merged .vsw button.nosess{background:#5b3a12;color:#ffcf99}
+.closebtn{background:#fff6e8;border-color:#d9822b;color:#8a4300;font-weight:600}
+.closebtn:hover{background:#ffe9cc;border-color:#b85a00}
+.closebtn[hidden]{display:none}
+body.merged header>button.closebtn{background:transparent;border-color:#ffb020;color:#ffb020}
+.gearwrap{position:relative;display:inline-flex;flex:none;margin-left:4px}
+.gear{padding:4px 7px;display:inline-flex;align-items:center}
+.gmenu{position:fixed;top:44px;right:8px;z-index:80;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 28px rgba(0,0,0,.22);padding:8px 10px;width:300px;white-space:normal}
+.gmenu[hidden]{display:none}
+.gmenu .gm-h{font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:var(--muted);margin:0 0 6px}
+.gmenu button{display:block;width:100%;text-align:left}
+.gmenu .gm-d{font-size:12px;color:var(--muted);margin:5px 2px 2px}
+body.pg-rec #gearWrap{display:none}
+body.pg-pb #batchBtns{display:none}
+#nolog{display:flex;align-items:center;justify-content:center;height:100%;padding:20px}
+#nolog[hidden],#welcome[hidden]{display:none}
+button.big{font-size:15px;padding:9px 26px;font-weight:650}
+.drop hr.advdiv{border:0;border-top:1px solid var(--line);margin:18px 0 10px}
+.adv{text-align:left;margin:0 0 12px}
+.advtog{border:0;background:none;padding:4px 2px;font-weight:650;color:var(--muted);font-size:13px}
+.advtog:hover{color:var(--accent)}
+.advtog .car{display:inline-block;width:14px}
+#advBody{margin-top:6px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel2)}
+#advBody[hidden]{display:none}
+.advblock{margin:0 0 12px}.advblock:last-child{margin-bottom:0}
+.advblock p{margin:5px 2px 0}
+.sessinfo{color:var(--text);font-weight:600;overflow:hidden;text-overflow:ellipsis}
+.sessinfo[hidden]{display:none}
+.sessinfo .svin{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-weight:650}
+.sessline{margin:0 0 10px;color:var(--text)}
+.sessline .svin{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-weight:650}
+/* Power Balance page (the viewer lives in this page, no DTA frame needed) */
+#pbPane{min-height:0;overflow:auto;padding:14px 18px 40px;background:var(--bg)}
+#pbPane[hidden]{display:none}
+#pbPane #idsPbWrap{max-width:1500px;margin:0 auto}
+.pbempty{color:var(--muted);padding:30px 4px;text-align:center}
+.pbempty[hidden]{display:none}
+#dlgClose{position:fixed;inset:0;background:rgba(20,33,46,.45);z-index:90;display:flex;align-items:center;justify-content:center}
+#dlgClose[hidden]{display:none}
+#dlgClose .box{background:var(--panel);border-radius:12px;padding:18px 20px;width:min(460px,92vw);box-shadow:0 10px 40px rgba(0,0,0,.3)}
+#dlgClose h3{margin:0 0 8px}
+#dlgClose p{margin:0 0 14px}
+#dlgClose .row{display:flex;gap:8px;justify-content:flex-end}
+#dlgClose button.warn{background:#d9822b;border-color:#d9822b;color:#fff;font-weight:600}
+#idsPbWrap h2{display:flex;align-items:center;margin:0 0 8px;font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:var(--muted);font-weight:650}
+#idsPbWrap h2 .sp{flex:1}
+.pbskip{max-width:1500px;margin:12px auto 0;padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--muted);font-size:12.5px}
+.pbskip[hidden]{display:none}
