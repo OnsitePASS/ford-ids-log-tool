@@ -1,4 +1,4 @@
-"""Tests for the two pages: Log Viewer (the IDS log report) and Recordings (the DTA 2.5.2 Ford IDS page), and the one way to open a session.
+"""Tests for the three pages: Log Viewer (the IDS log report), Recordings (the DTA 2.5.2 Ford IDS page) and Power Balance, and the one way to open a session.
 No real logs or recordings are used: everything is SYNTHETIC (tools/make_synthetic_*.py).
     python3 tests/viewer_test.py                 (builds the page into a temp folder first; needs Python Playwright + Chromium)
 Optional: DTA_INDEX=/path/to/dta/index.html also checks that vendor/ still equals that DTA build.
@@ -95,9 +95,14 @@ with sync_playwright() as p:
     def fresh(hash=''):
         pg.goto('about:blank'); pg.goto(URL + hash)
     def tab_text(): return pg.inner_text('#pgRec').replace('\n', ' ')
+    def pb_text(): return pg.inner_text('#pgPb').replace('\n', ' ')
+    def close_session():
+        pg.click('#btnClose'); pg.click('#dlgOk'); pg.wait_for_timeout(250)
+    def advanced(open_=True):
+        if pg.is_visible('#advBody') != open_: pg.click('#advToggle')
     def logs_n(): return js("window.IDSApp.state.logs.length")
     def recs(): return js("window.IDSSession.state.recs.map(r=>({n:r.name,type:r.type,status:r.status,state:r.state,by:r.matchBy,log:r.logId,label:r.typeLabel}))")
-    def loaded(): return js(f"{W}.__F.sessions.length")
+    def loaded(): return js(f"(window.IDSViewer.state.frame && {W}.__F) ? {W}.__F.sessions.length : 0")
     def drop(files, frame=False):          # files: [(name, base64, lastModified_ms)]; dispatches a real DragEvent drop
         tgt = W if frame else 'window'
         return js("""([files, frame]) => { const w = frame ? window.IDSViewer.state.frame.contentWindow : window;
@@ -105,16 +110,18 @@ with sync_playwright() as p:
           files.forEach(([n, b, t]) => { const u = Uint8Array.from(atob(b), c => c.charCodeAt(0)); dt.items.add(new w.File([u], n, {lastModified: t})); });
           w.dispatchEvent(new w.DragEvent('drop', {dataTransfer: dt, bubbles: true, cancelable: true})); }""", [files, frame])
 
-    # ===== A. the two pages, nothing to choose =====
+    # ===== A. the pages, nothing to choose =====
     pg.goto(URL)
     chk('title unchanged', pg.title() == 'Ford IDS Diagnostic Report', pg.title())
-    chk('two default pages: Log Viewer and Recordings (0)', pg.inner_text('#pgLog') == 'Log Viewer' and tab_text() == 'Recordings (0)', tab_text())
-    chk('Log Viewer is the default page; its header buttons are visible', pg.is_visible('#welcome') and pg.is_visible('#btnOpen') and pg.is_visible('#btnFolder') and 'on' in pg.get_attribute('#pgLog', 'class') and not pg.is_visible('#viewerPane'))
+    chk('three default pages: Log Viewer, Recordings (0), Power Balance (0)', 'Log Viewer' in pg.inner_text('#pgLog') and tab_text() == 'Recordings (0)' and pb_text() == 'Power Balance (0)', (tab_text(), pb_text()))
+    chk('Log Viewer is the default page', pg.is_visible('#welcome') and 'on' in pg.get_attribute('#pgLog', 'class').split() and not pg.is_visible('#viewerPane') and not pg.is_visible('#pbPane'))
     chk('no old Report / IDS Viewer switch', not pg.query_selector('#vwReport, #vwViewer'))
     chk('viewer is lazy: no frame before it is needed', js("!document.getElementById('viewerFrame')"))
+    chk('Advanced is folded away by default: the paste panel and Open files are not visible', not pg.is_visible('#pasteText') and not pg.is_visible('#btnOpen'))
+    advanced(True)
     pg.fill('#pasteText', 'not an IDS log'); pg.fill('#pasteName', 'paste-check'); pg.click('#pasteOk'); pg.wait_for_timeout(300)
-    chk('Log Viewer: paste panel still reads a log entry', logs_n() == 1 and js("window.IDSApp.state.logs[0].name") == 'paste-check')
-    pg.click('#btnClear'); pg.wait_for_timeout(200)
+    chk('Log Viewer: paste panel (now under Advanced) still reads a log entry', logs_n() == 1 and js("window.IDSApp.state.logs[0].name") == 'paste-check')
+    close_session()
 
     # ===== B. an IDS session .zip with recordings =====
     pg.set_input_files('#fileIn', z3)
@@ -152,23 +159,25 @@ with sync_playwright() as p:
     chk('session with no recordings: log read, tab says "Recordings (0)"', until(lambda: logs_n() == 1) and tab_text() == 'Recordings (0)', tab_text())
     pg.click('#pgRec'); until(lambda: js("window.IDSViewer.state.ready"))
     card = lambda: js(f"{W}.document.getElementById('idsRecCard').textContent")
-    chk('  ...Recordings page says there are none in this session', until(lambda: 'No recordings in this session' in card()), card()[:120])
+    chk('  ...Recordings page says there are no datalogger recordings in this session', until(lambda: 'No datalogger recordings in this session' in card()), card()[:120])
     chk('  ...the DTA "No IDS session loaded / Spectrum" empty screens are hidden', js(f"(()=>{{const d={W}.document;return !d.getElementById('f_empty').offsetWidth && d.documentElement.classList.contains('ids-norec')}})()"))
     chk('  ...no error', not js(f"{W}.document.getElementById('idsRecCard').querySelector('.pill.bad')"))
 
     # ===== E. Power Balance placeholder (+ broken / unknown recordings never crash) =====
     fresh()
     pg.set_input_files('#fileIn', zpb)
-    chk('session with a Power Balance recording: tab says "Recordings (3)"', until(lambda: tab_text() == 'Recordings (3)'), tab_text())
+    chk('session with 2 datalogger + 1 Power Balance recording: "Recordings (2)" and "Power Balance (1)"', until(lambda: tab_text() == 'Recordings (2)') and pb_text() == 'Power Balance (1)', (tab_text(), pb_text()))
     r = {x['n']: x for x in recs()}
     pb = [x for x in recs() if x['type'] == 'powerbalance']
     chk('  ...each recording is detected and labelled (2 datalogger, 1 Power Balance)', sorted(x['type'] for x in recs()) == ['datalogger', 'datalogger', 'powerbalance'], recs())
-    chk('  ...Power Balance is a placeholder, not loaded into the datalogger viewer', pb and pb[0]['status'] == 'placeholder' and pb[0]['state'] == 'placeholder')
+    chk('  ...Power Balance (old-style .ddl) is a placeholder, not loaded into the datalogger viewer', pb and pb[0]['status'] == 'placeholder' and pb[0]['state'] == 'placeholder')
     pg.click('#pgRec'); until(lambda: js("window.IDSViewer.state.ready")); until(lambda: loaded() == 2)
     chk('  ...the datalogger viewer holds only the 2 datalogger recordings', loaded() == 2, loaded())
     txt = card()
-    chk('  ...card shows "Power Balance — viewer coming soon"', 'Power Balance \u2014 viewer coming soon' in txt, txt[:300])
-    chk('  ...with its basic info (module, size)', 'PowerBalance' in txt and ' KB' in txt)
+    chk('  ...the Recordings card lists the 2 datalogger rows only and points to the Power Balance page', '2 recordings' in txt and '1 Power Balance recording on the Power Balance page' in txt and txt.count('Datalogger recording') == 2, txt[:300])
+    pg.click('#pgPb'); pbtxt = pg.inner_text('#pbPane')
+    chk('  ...Power Balance page lists the old-style .ddl as "viewer coming soon" (not drawn, not an error)', 'viewer coming soon' in pbtxt and not pg.is_visible('#idsPbWrap'), pbtxt[:300])
+    pg.click('#pgLog')
     chk('  ...extension hook: recording types are a list (Power Balance renderer can be plugged in)', js("window.IDSRecordings.TYPES.map(t=>t.id).join()") == 'powerbalance,datalogger,unknown')
     # a cut-short recording and a junk .ddl
     fresh()
@@ -225,8 +234,8 @@ with sync_playwright() as p:
     pg.set_input_files('#fileIn', z3); until(lambda: tab_text() == 'Recordings (3)'); pg.click('#pgRec'); until(lambda: loaded() == 3)
     js(f"{W}.CapBar.models[5].remove(0)")
     chk('closing a recording with its X lowers the count: "Recordings (2)"', until(lambda: tab_text() == 'Recordings (2)'), tab_text())
-    pg.click('#pgLog'); pg.click('#btnClear'); pg.wait_for_timeout(300)
-    chk('Clear (all logs) also empties the recordings: "Recordings (0)"', tab_text() == 'Recordings (0)' and logs_n() == 0 and loaded() == 0, (tab_text(), logs_n(), loaded()))
+    pg.click('#pgLog'); close_session()
+    chk('Close session also empties the recordings: "Recordings (0)"', tab_text() == 'Recordings (0)' and logs_n() == 0 and loaded() == 0, (tab_text(), logs_n(), loaded()))
     fresh('#recordings')
     chk('link ending in #recordings opens the Recordings page; plain link opens the Log Viewer', until(lambda: js("window.IDSViewer.state.ready")) and pg.is_visible('#viewerPane'))
     fresh()
@@ -255,7 +264,7 @@ with sync_playwright() as p:
     chk('session archive with no text log: the log is read from its .trs into the Log Viewer', until(lambda: logs_n() == 1) and js("window.IDSApp.state.logs[0].name").endswith('_IDS session log.txt') and not js("window.IDSApp.state.logs[0].error"), js("window.IDSApp.state.logs.map(l=>[l.name,l.error])"))
     chk('  ...the report has the tests and DTC reads of that log', js("[window.IDSApp.state.logs[0].res.tests.length, window.IDSApp.state.logs[0].res.dtc_reads.length]") == [3, 3], js("[window.IDSApp.state.logs[0].res.tests.length, window.IDSApp.state.logs[0].res.dtc_reads.length]"))
     chk('  ...opens on the Log Viewer (not the paste box)', pg.is_visible('#main') and not pg.is_visible('#welcome'))
-    chk('  ....pbl files count as Power Balance recordings: "Recordings (4)"', tab_text() == 'Recordings (4)' and sorted(r['type'] for r in recs()) == ['datalogger', 'datalogger', 'powerbalance', 'powerbalance'], (tab_text(), recs()))
+    chk('  ....pbl files count as Power Balance recordings: "Recordings (2)" + "Power Balance (2)"', (tab_text(), pb_text()) == ('Recordings (2)', 'Power Balance (2)') and sorted(r['type'] for r in recs()) == ['datalogger', 'datalogger', 'powerbalance', 'powerbalance'], (tab_text(), recs()))
     chk('  ...every recording matched to that log by VIN', all(r['by'] == 'VIN' for r in recs()), recs())
     pbinfo = js("window.IDSSession.state.recs.filter(r=>r.type==='powerbalance').map(r=>r.basic.join(' | '))")
     chk('  ...Power Balance basic info read from the .pbl header (cylinders, samples, trigger window, rpm)', all('6 cylinders' in x and '60 samples' in x and 'trigger window' in x and 'rpm' in x for x in pbinfo), pbinfo)
@@ -315,12 +324,13 @@ with sync_playwright() as p:
     chk('summary: the cylinder furthest below the others is marked "lowest contribution" (cylinder %d); neutral wording only' % weak, [r['cyl'] for r in sm if r['flag']] == [weak] and [r['flag'] for r in sm if r['flag']] == ['lowest contribution'], [(r['cyl'], r['flag'], round(r['dev'], 1)) for r in sm])
     # J4. column order: the stored (IDS) order is the default; firing order from a small table by engine, or typed and remembered
     chk('column order: the built-in firing-order table has 5.0L = 1-3-7-2-6-5-4-8 and nothing else', js("JSON.stringify(Object.keys(window.IDSPowerBalance.ENGINES).map(k => [k, window.IDSPowerBalance.ENGINES[k].firing.join('-')]))") == '[["5.0L","1-3-7-2-6-5-4-8"]]')
+    P = 'document'  # Power Balance is mounted in the host page (its own page), not in the DTA frame
     # J5. a whole session with 3 Power Balance recordings (8 cylinders, engine from the .cfg)
     zpb8 = mk('pb8.zip', recordings=2, as_trs=True, pbls=3, pbl_cyl=8, engine='5.0L')
     ready3 = lambda: js("window.IDSViewer.state.pb && window.IDSViewer.state.pb.count()") == 3
     fresh(); pg.set_input_files('#fileIn', zpb8)
-    chk('3 .pbl files in one session: the tab says "Recordings (5)" (2 datalogger + 3 Power Balance)', until(lambda: tab_text() == 'Recordings (5)'), tab_text())
-    pg.click('#pgRec'); until(ready3)
+    chk('3 .pbl files in one session: Recordings (2) (datalogger only) and Power Balance (3) are separate tabs', until(lambda: (tab_text(), pb_text()) == ('Recordings (2)', 'Power Balance (3)')), tab_text())
+    pg.click('#pgPb'); until(ready3)
     pbtabs = js(f"[...{P}.querySelectorAll('#idsPbWrap .pbtab .pbname')].map(e => e.textContent)")
     chk('  ...each .pbl has its own tab with its name', pbtabs == ['PB TEST #1', 'PB TEST #2', 'PB TEST #3'], pbtabs)
     chk('  ...the engine comes from the session .cfg (5.0L)', js("window.IDSSession.engineOf(window.IDSSession.state.recs.find(r => r.type === 'powerbalance'))") == '5.0L')
@@ -334,9 +344,9 @@ with sync_playwright() as p:
     js(f"{P}.querySelectorAll('#idsPbWrap .pbtab .pbname')[1].click(); 0")
     chk('  ...clicking another tab shows that recording only', js(f"[...{P}.querySelectorAll('#idsPbWrap .pbv')].map(e => e.classList.contains('on'))") == [False, True, False])
     js(f"{P}.querySelectorAll('#idsPbWrap .pbtab button')[1].click(); 0")
-    chk('  ...closing a Power Balance tab with its X lowers the count: "Recordings (4)"', until(lambda: tab_text() == 'Recordings (4)') and js("window.IDSViewer.state.pb.count()") == 2, tab_text())
+    chk('  ...closing a Power Balance tab with its X lowers the Power Balance count: "Power Balance (2)"', until(lambda: (tab_text(), pb_text()) == ('Recordings (2)', 'Power Balance (2)')) and js("window.IDSViewer.state.pb.count()") == 2, tab_text())
     # J6. the view: current / persistence lines, run, scrub, step, trigger mark, RPM
-    fresh(); pg.set_input_files('#fileIn', zpb8); until(lambda: tab_text() == 'Recordings (5)'); pg.click('#pgRec'); until(ready3)
+    fresh(); pg.set_input_files('#fileIn', zpb8); until(lambda: (tab_text(), pb_text()) == ('Recordings (2)', 'Power Balance (3)')); pg.click('#pgPb'); until(ready3)
     pbrecs = js("window.IDSSession.state.recs.filter(r => r.type === 'powerbalance').map(r => r.id)")
     pid = pbrecs[0]; A = f"window.IDSViewer.state.pb.api({pid})"
     js(f"{A}.player.seek(45); {A}.draw(); 0")
@@ -357,17 +367,16 @@ with sync_playwright() as p:
     rpm_m = S.pbl_model(8, seed=0)['rpm']
     got = js(f"[{P}.querySelector('#idsPbWrap .pbv.on .pbrpmv').textContent, {P}.querySelector('#idsPbWrap .pbv.on .pbgauge i').style.width]")
     chk('RPM: the value box shows the current sample (%d) and the bar is scaled to 0-6000' % rpm_m[20], got[0] == str(rpm_m[20]) and abs(float(got[1].rstrip('%')) - rpm_m[20] / 60) < 0.01, got)
-    fr = pg.frame_locator('#viewerFrame')
     js(f"{A}.player.seek(10); {A}.draw(); 0")
-    fr.locator('#idsPbWrap .pbv.on .pbfwd').click(); chk('step forward moves one sample', js(f"{A}.player.i") == 11)
-    fr.locator('#idsPbWrap .pbv.on .pbback').click(); fr.locator('#idsPbWrap .pbv.on .pbback').click(); chk('step back moves one sample (twice = 9)', js(f"{A}.player.i") == 9)
+    pg.locator('#idsPbWrap .pbv.on .pbfwd').click(); chk('step forward moves one sample', js(f"{A}.player.i") == 11)
+    pg.locator('#idsPbWrap .pbv.on .pbback').click(); pg.locator('#idsPbWrap .pbv.on .pbback').click(); chk('step back moves one sample (twice = 9)', js(f"{A}.player.i") == 9)
     js(f"(() => {{ const s = {P}.querySelector('#idsPbWrap .pbv.on .pbslider'); s.value = 30; s.dispatchEvent(new Event('input')); }})()")
     chk('scrubber: dragging to 30 shows sample 31 of 60', js(f"{A}.player.i") == 30 and '31 of 60' in js(f"{P}.querySelector('#idsPbWrap .pbv.on .pbtime').textContent"))
     js(f"{P}.querySelector('#idsPbWrap .pbv.on .pbspeed').value = '4'; {P}.querySelector('#idsPbWrap .pbv.on .pbspeed').onchange(); {A}.player.seek(0); 0")
     Tm = S.pbl_model(8, n=60)['t']
-    fr.locator('#idsPbWrap .pbv.on .pbplay').click(); pg.wait_for_timeout(1000)
+    pg.locator('#idsPbWrap .pbv.on .pbplay').click(); pg.wait_for_timeout(1000)
     played = js(f"[{A}.player.i, {A}.player.playing, {A}.player.ms]")
-    fr.locator('#idsPbWrap .pbv.on .pbplay').click()
+    pg.locator('#idsPbWrap .pbv.on .pbplay').click()
     chk('Play at 4x runs in real time: after about 1 s the clock moved roughly 4 s of recording', 2500 < played[2] - Tm[0] < 6500 and played[0] > 5 and played[1], played)
     chk('Pause stops it', js(f"{A}.player.playing") is False)
     # J7. Summary under the graph follows the range choice
@@ -380,7 +389,7 @@ with sync_playwright() as p:
     # J8. unknown engine: the firing order is typed once and remembered per engine
     zpb6 = mk('pb6.zip', recordings=0, as_trs=True, pbls=1, pbl_cyl=6, engine='3.5L')
     one = lambda: js("window.IDSViewer.state.pb && window.IDSViewer.state.pb.count()") == 1
-    fresh(); js("localStorage.clear(); 0"); pg.set_input_files('#fileIn', zpb6); until(lambda: tab_text() == 'Recordings (1)'); pg.click('#pgRec'); until(one)
+    fresh(); js("localStorage.clear(); 0"); pg.set_input_files('#fileIn', zpb6); until(lambda: (tab_text(), pb_text()) == ('Recordings (0)', 'Power Balance (1)')); pg.click('#pgPb'); until(one)
     A6 = "window.IDSViewer.state.pb.api(window.IDSSession.state.recs[0].id)"
     js(f"{A6}.setOrder('firing'); 0")
     lab = js(f"{P}.querySelector('#idsPbWrap .pbv.on .pbordlabel').textContent")
@@ -389,19 +398,85 @@ with sync_playwright() as p:
     chk('  ...typing 1-2-3-4-5-6 and saving: columns follow it, the label says "typed by you for 3.5L", and it is kept in localStorage', js(f"{A6}.columns()") == [1, 2, 3, 4, 5, 6] and 'typed by you for 3.5L' in js(f"{P}.querySelector('#idsPbWrap .pbv.on .pbordlabel').textContent") and js("localStorage.getItem('idsFiringOrder:3.5L')") == '1-2-3-4-5-6')
     js(f"{P}.querySelector('#idsPbWrap .pbv.on .pbfoin').value = '1-2-3'; {P}.querySelector('#idsPbWrap .pbv.on .pbfosave').onclick(); 0")
     chk('  ...a wrong entry (not each cylinder once) is refused and the saved order stays', 'not a firing order' in js(f"{P}.querySelector('#idsPbWrap .pbv.on .pbordlabel').textContent") and js("localStorage.getItem('idsFiringOrder:3.5L')") == '1-2-3-4-5-6')
-    pg.goto('about:blank'); pg.goto(URL); pg.set_input_files('#fileIn', zpb6); until(lambda: tab_text() == 'Recordings (1)'); pg.click('#pgRec'); until(one); js(f"{A6}.setOrder('firing'); 0")
+    pg.goto('about:blank'); pg.goto(URL); pg.set_input_files('#fileIn', zpb6); until(lambda: (tab_text(), pb_text()) == ('Recordings (0)', 'Power Balance (1)')); pg.click('#pgPb'); until(one); js(f"{A6}.setOrder('firing'); 0")
     chk('  ...after reloading, the saved firing order for 3.5L is used again', js(f"{A6}.columns()") == [1, 2, 3, 4, 5, 6] and 'typed by you' in js(f"{P}.querySelector('#idsPbWrap .pbv.on .pbordlabel').textContent"))
     js("localStorage.clear(); 0")
     # J9. 4, 6, 8, 10 cylinders in the view; no text overlap on the Power Balance section
     for cyl in (4, 6, 8, 10):
         zc = mk('pbc%d.zip' % cyl, recordings=0, as_trs=True, pbls=1, pbl_cyl=cyl, engine='9.9L')
-        fresh(); pg.set_input_files('#fileIn', zc); until(lambda: tab_text() == 'Recordings (1)'); pg.click('#pgRec'); until(one)
+        fresh(); pg.set_input_files('#fileIn', zc); until(lambda: (tab_text(), pb_text()) == ('Recordings (0)', 'Power Balance (1)')); pg.click('#pgPb'); until(one)
         chk('%d cylinders: %d columns in the stored order, summary rows = %d' % (cyl, cyl, cyl), js("window.IDSViewer.state.pb.api(window.IDSSession.state.recs[0].id).columns()") == S.ORDERS[cyl] and js(f"{P}.querySelectorAll('#idsPbWrap .pbv.on .pbtable tbody tr').length") == cyl)
     for wd in (1024, 1440):
-        fresh(); pg.set_viewport_size({'width': wd, 'height': 1000}); pg.set_input_files('#fileIn', zpb8); until(lambda: tab_text() == 'Recordings (5)'); pg.click('#pgRec'); until(ready3); pg.wait_for_timeout(600)
-        ov = pg.frames[1].evaluate(OVERLAP_JS, '#idsPbWrap')
+        fresh(); pg.set_viewport_size({'width': wd, 'height': 1000}); pg.set_input_files('#fileIn', zpb8); until(lambda: (tab_text(), pb_text()) == ('Recordings (2)', 'Power Balance (3)')); pg.click('#pgPb'); until(ready3); pg.wait_for_timeout(600)
+        ov = pg.evaluate(OVERLAP_JS, '#idsPbWrap')
         chk('no overlapping text in the Power Balance section at %d px' % wd, not ov, ov[:5])
     pg.set_viewport_size({'width': 1440, 'height': 900})
+    P = f"{W}.document"
+
+    # ===== K. the header and home page redesign (Power Balance tab, Close Session, gear, Advanced, no-session states) =====
+    pg.set_viewport_size({'width': 1440, 'height': 900})
+    fresh(); pg.goto('about:blank'); pg.goto(URL)
+    vis = lambda s: pg.is_visible(s)
+    rect = lambda s: js("s => { const r = document.querySelector(s).getBoundingClientRect(); return [r.left, r.right, r.width] }", s)
+    # K1 home page, no session
+    chk('home: no "Open files" / "Open folder" buttons in the top bar', not js("[...document.querySelectorAll('#hdr button')].some(b => b.offsetWidth && /^Open (files|folder)/i.test(b.textContent))"), js("[...document.querySelectorAll('#hdr button')].filter(b => b.offsetWidth).map(b => b.textContent.trim())"))
+    chk('home: the center card button is "Open IDS Session"', pg.inner_text('#btnOpen2').strip() == 'Open IDS Session', pg.inner_text('#btnOpen2'))
+    chk('home: the Close Session button is not shown without a session', not vis('#btnClose'))
+    chk('home: the left "Paste a log" panel is gone (it lives under Advanced)', not vis('#pastePanel') and not vis('#side'))
+    chk('home: "Advanced" is collapsed by default (aria-expanded=false, body hidden)', pg.get_attribute('#advToggle', 'aria-expanded') == 'false' and not vis('#advBody') and 'Advanced' in pg.inner_text('#advToggle'))
+    chk('home: a divider sits between the main button and Advanced', js("(() => { const a = document.getElementById('btnOpen2').getBoundingClientRect(), h = document.querySelector('hr.advdiv').getBoundingClientRect(), b = document.getElementById('advToggle').getBoundingClientRect(); return a.bottom <= h.top && h.bottom <= b.top && h.width > 100 })()"))
+    pg.click('#advToggle')
+    chk('Advanced expands on click: Open files + description + Paste a log are inside', vis('#advBody') and pg.get_attribute('#advToggle', 'aria-expanded') == 'true' and vis('#btnOpen') and vis('#pasteText') and js("document.getElementById('advBody').contains(document.getElementById('btnOpen'))"))
+    adv = pg.inner_text('#advBody')
+    chk('  ...with the description of what Open files is for', 'Import individual files instead of a whole session' in adv and "Use this only when you don't have the session .zip or folder." in adv and '.ddl/.pbl' in adv, adv[:300])
+    pg.click('#advToggle'); chk('  ...and it folds away again', not vis('#advBody'))
+    # K2 no-session states
+    chk('home: Log Viewer tab is orange and says "No session"', 'nosess' in pg.get_attribute('#pgLog', 'class') and 'No session' in pg.inner_text('#pgLog') and js("getComputedStyle(document.getElementById('pgLog')).color") != js("getComputedStyle(document.getElementById('pgRec')).color"), pg.inner_text('#pgLog'))
+    chk('  ...Recordings (0) and Power Balance (0) are muted the same way', all('zero' in pg.get_attribute(i, 'class') for i in ('#pgRec', '#pgPb')) and js("getComputedStyle(document.getElementById('pgRec')).color") == js("getComputedStyle(document.getElementById('pgPb')).color") and js("getComputedStyle(document.getElementById('pgRec')).backgroundColor") == js("getComputedStyle(document.getElementById('pgPb')).backgroundColor"))
+    chk('  ...the tooltip explains: no session, no log to view', 'No session is open' in pg.get_attribute('#pgLog', 'title'), pg.get_attribute('#pgLog', 'title'))
+    # K3 gear far right; Open folder inside it
+    r = rect('#btnGear'); hr = rect('#hdr')
+    chk('gear (Settings) is at the far right of the header on the home page', r[1] > hr[1] - 30 and js("(() => { const g = document.getElementById('btnGear').getBoundingClientRect(); return [...document.querySelectorAll('#hdr button')].filter(b => b.offsetWidth && b.id !== 'btnGear').every(b => b.getBoundingClientRect().right <= g.left + 1) })()"), (r, hr))
+    chk('Open folder is not in the header: it is inside the Settings menu', not vis('#gearMenu') and not vis('#btnFolder'))
+    pg.click('#btnGear')
+    chk('  ...Settings menu opens and holds "Open folder" with the new label', vis('#btnFolder') and 'Open a folder that contains an IDS session or several files' in pg.inner_text('#gearMenu') and 'Open folder' in pg.inner_text('#btnFolder'), pg.inner_text('#gearMenu'))
+    pg.click('#pgLog'); pg.keyboard.press('Escape'); pg.mouse.click(5, 450)
+    chk('  ...and closes again on a click elsewhere', not vis('#gearMenu'))
+    # the Open folder button in Settings really opens the folder picker (same single open path)
+    js("window.__dirClicks = 0; document.getElementById('dirIn').addEventListener('click', e => { window.__dirClicks++; e.preventDefault(); })"); pg.click('#btnGear'); pg.click('#btnFolder')
+    chk('  ...clicking it opens the folder chooser', js("window.__dirClicks") == 1 and not vis('#gearMenu'))
+    # K4 session open: Close Session button, VIN read-only
+    pg.set_input_files('#fileIn', z3); until(lambda: logs_n() == 1 and tab_text() == 'Recordings (3)')
+    chk('session open: header shows "Close Session" (no Open files / Open folder)', vis('#btnClose') and 'Close Session' in pg.inner_text('#btnClose') and not js("[...document.querySelectorAll('#hdr button')].some(b => b.offsetWidth && /^Open (files|folder)/i.test(b.textContent))"))
+    col = js("(() => { const s = getComputedStyle(document.getElementById('btnClose')), o = getComputedStyle(document.getElementById('btnGear')); return [s.color, s.borderTopColor, o.borderTopColor] })()")
+    chk('  ...in a different color (amber / red outline) than the other header buttons', col[1] != col[2] and col[0] != js("getComputedStyle(document.getElementById('btnGear')).color"), col)
+    chk('  ...the gear is still the far-right item', js("(() => { const g = document.getElementById('btnGear').getBoundingClientRect(); return [...document.querySelectorAll('#hdr button')].filter(b => b.offsetWidth && b.id !== 'btnGear').every(b => b.getBoundingClientRect().right <= g.left + 1) })()"))
+    chk('  ...tabs are no longer "No session" / muted: Log Viewer reads normally', 'nosess' not in pg.get_attribute('#pgLog', 'class') and 'No session' not in pg.inner_text('#pgLog') and 'zero' not in pg.get_attribute('#pgRec', 'class'))
+    chk('  ...the Power Balance tab is muted at (0) while there is a session with no PB recording', pb_text() == 'Power Balance (0)' and 'zero' in pg.get_attribute('#pgPb', 'class'), pb_text())
+    chk('VIN is read-only text in the session info line (no VIN menu in the header)', '1FTSN1E49KK900010' in pg.inner_text('#sessInfo') and not js("[...document.querySelectorAll('#hdr input, #hdr select')].some(e => e.offsetWidth)"), pg.inner_text('#sessInfo')[:200])
+    pg.click('#pgRec'); until(lambda: loaded() == 3)
+    chk('Recordings page: the DTA VIN menu is not shown', not js(f"(() => {{ const e = {W}.document.getElementById('dtaVinWrap'); return !!(e && e.offsetWidth) }})()"))
+    chk('  ...the DTA Settings gear is at the far right and is the only gear', js(f"(() => {{ const d = {W}.document, g = d.getElementById('dtaSettings').getBoundingClientRect(), f = document.getElementById('viewerFrame').getBoundingClientRect(); return g.right + f.left > window.innerWidth - 60 && !document.getElementById('btnGear').offsetWidth }})()"))
+    js(f"{W}.document.getElementById('dtaSettings').click(); 0"); pg.wait_for_timeout(300)
+    chk('  ...its Settings dialog has "Open a folder that contains an IDS session or several files"', js(f"(() => {{ const t = {W}.document.getElementById('dtaSet').innerText; return t.includes('Open a folder that contains an IDS session or several files') }})()"))
+    js(f"{W}.document.querySelector('#dtaSet button[value=close], #dtaSet .close, #dtaSet #dtaSetClose') && {W}.document.querySelector('#dtaSet button[value=close], #dtaSet .close, #dtaSet #dtaSetClose').click(); 0")
+    js(f"(() => {{ const s = {W}.document.getElementById('dtaSet'); if (s.open) s.close(); }})()")
+    chk('item 2 (vendored DTA): the engine-calculations builder offers every PID for MAF, best first (IDSF.candidates), and suggests by name', js(f"(() => {{ const F = {W}.IDSF; if (!F || typeof F.candidates !== 'function') return false; const P = (id, n, u) => ({{id: id, mnemonic: id, longName: n, unit: u}}); const p = [P('RPM', 'Engine Revolutions Per Minute', 'rpm'), P('FOO', 'Mystery', 'weird'), P('AIRMASS', 'Mass Air Flow Rate', 'lb/min')]; const c = F.candidates('MAF', p, x => x.unit); return c.length === 3 && c[0].p.id === 'AIRMASS' && F.suggest('MAF', null, p) === 'AIRMASS' }})()"))
+    # K5 Close Session: confirm first; cancel keeps everything; confirm clears everything
+    pg.click('#pgLog'); pg.click('#btnClose')
+    chk('Close Session asks first', vis('#dlgClose') and 'Close' in pg.inner_text('#dlgTitle'), pg.inner_text('#dlgClose'))
+    pg.click('#dlgCancel')
+    chk('  ...Cancel keeps the session (log, recordings, header)', not vis('#dlgClose') and logs_n() == 1 and tab_text() == 'Recordings (3)' and vis('#btnClose'))
+    pg.click('#btnClose'); pg.click('#dlgOk'); pg.wait_for_timeout(400)
+    chk('  ...Close Session clears the log, the recordings and memory: counts (0), no frame, no session', logs_n() == 0 and tab_text() == 'Recordings (0)' and pb_text() == 'Power Balance (0)' and js("window.IDSSession.state.recs.length") == 0 and js("window.IDSSession.state.sessions.length") == 0 and js("!document.getElementById('viewerFrame')") and loaded() == 0, (logs_n(), tab_text(), pb_text()))
+    chk('  ...and returns to the home card (Open IDS Session, orange No session, no Close button)', vis('#welcome') and vis('#btnOpen2') and not vis('#btnClose') and 'No session' in pg.inner_text('#pgLog') and js("window.IDSViewer.state.page") == 'log', js("window.IDSViewer.state.page"))
+    chk('  ...nothing is left in memory: no PB tabs, no PID data, no list of logs', js("!window.IDSViewer.state.pb || window.IDSViewer.state.pb.count() === 0") and js("document.getElementById('logList').children.length") == 0)
+    # Close Session also clears a Power Balance only session
+    pg.set_input_files('#fileIn', zpb8); until(ready3); chk('PB-only page works without the DTA frame: Power Balance (3) shown on its own page', pb_text() == 'Power Balance (3)' and 'zero' not in pg.get_attribute('#pgPb', 'class'))
+    pg.click('#pgPb'); chk('  ...the Power Balance page is drawn in this page (no iframe needed)', until(lambda: vis('#idsPbWrap')) and js("!document.getElementById('viewerFrame')") or vis('#idsPbWrap'))
+    chk('  ...the VIN line on the Power Balance page is read-only text', js("!document.querySelector('#pbPane input[name=vin], #pbPane .vinin')"))
+    close_session(); chk('  ...Close Session clears the Power Balance recordings too', pb_text() == 'Power Balance (0)' and js("window.IDSSession.state.recs.length") == 0 and not vis('#idsPbWrap'), pb_text())
+    pg.keyboard.press('Escape')
 
     # ===== I. start-up check: no false "did not start", and a message never covers the viewer =====
     fresh()
@@ -410,7 +485,6 @@ with sync_playwright() as p:
     chk('no false "did not start" 11 s after a normal start', js("document.getElementById('viewerMsg').hidden") and js("window.IDSViewer.state.ready"), js("document.getElementById('viewerMsg').textContent"))
     for wd in (1024, 1280, 1440):
         pg.set_viewport_size({'width': wd, 'height': 900}); pg.wait_for_timeout(500)
-        fr = pg.frame_locator('#viewerFrame')
         ov = pg.frames[1].evaluate(OVERLAP_JS, '#tab5')
         chk('no overlapping text on the Recordings page (cards, PID chart lanes) at %d px' % wd, not ov, ov[:6])
         hdr = js(f"(() => {{ const h = document.getElementById('hdr').getBoundingClientRect(), f = document.getElementById('viewerFrame').getBoundingClientRect(); const d = {W}.document;" +

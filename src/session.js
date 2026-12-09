@@ -180,7 +180,8 @@
     changed();
     if (window.IDSViewer && (ctx.recs.length || ctx.logFiles.length)) {
       if (ctx.recs.length) window.IDSViewer.loadRecordings(ctx.recs);
-      window.IDSViewer.show(ctx.logFiles.length ? 'log' : 'rec');
+      var dl = ctx.recs.filter(function (r) { return r.type !== 'powerbalance'; }).length, pb = ctx.recs.length - dl;
+      window.IDSViewer.show(ctx.logFiles.length ? 'log' : dl ? 'rec' : pb ? 'pb' : 'log');
     }
   }
   function rec(id) { for (var i = 0; i < S.recs.length; i++) if (S.recs[i].id === id) return S.recs[i]; return null; }
@@ -194,5 +195,5 @@
   function changed() { S.listeners.forEach(function (fn) { try { fn(); } catch (e) { } }); }
 
   window.IDSSession = { state: S, intake: intake, commit: commit, kindOf: kindOf, rec: rec, sessionOf: sessionOf, remove: remove, clear: clear, onChange: function (fn) { S.listeners.push(fn); },
-    count: function () { return S.recs.length; }, zipList: zipList, trsLines: trsLines, engineOf: engineOf };
+    count: function () { return S.recs.filter(function (r) { return r.type !== 'powerbalance'; }).length; }, countPb: function () { return S.recs.filter(function (r) { return r.type === 'powerbalance'; }).length; }, zipList: zipList, trsLines: trsLines, engineOf: engineOf };
 })();

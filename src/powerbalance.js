@@ -313,7 +313,7 @@
       items[k].v.destroy(); items.splice(k, 1); if (activeId === id) activeId = items.length ? items[Math.min(k, items.length - 1)].id : null; refresh();
     }
     function clear() { items.splice(0).forEach(function (it) { it.v.destroy(); }); activeId = null; refresh(); }
-    return { el: wrap, add: add, remove: remove, clear: clear, activate: activate, count: function () { return items.length; }, ids: function () { return items.map(function (i) { return i.id; }); }, api: function (id) { var it = items.filter(function (x) { return x.id === id; })[0]; return it && it.v.api; } };
+    return { el: wrap, add: add, remove: remove, clear: clear, activate: activate, refresh: refresh, count: function () { return items.length; }, ids: function () { return items.map(function (i) { return i.id; }); }, api: function (id) { var it = items.filter(function (x) { return x.id === id; })[0]; return it && it.v.api; } };
   }
 
   window.IDSPowerBalance = { ENGINES: ENGINES, orderFor: orderFor, parseOrder: parseOrder, normEngine: normEngine, parse: parse, indexAtTime: indexAtTime, Player: Player, summary: summary, mountViewer: mountViewer, createSection: createSection, CSS: CSS };
