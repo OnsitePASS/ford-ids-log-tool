@@ -19,13 +19,16 @@
     'header h1,#tabs,#dtaOther,#f_btnOpen,#f_err{display:none!important}',
     '#dtaSet [data-sp]:not([data-sp="5"]):not([data-sp="app"]){display:none!important}',
     'html,body{overscroll-behavior:contain}',
+    '.f-ltitle{text-overflow:ellipsis}',
     '.ids-merged header .dta-row1{padding-left:var(--hostw,0px)!important}',
     '.ids-norec #tab5>aside,.ids-norec #tab5 section>:not(#idsRecCard){display:none!important}',
     '.ids-norec #tab5{display:block!important}',
     '#idsRecCard table{width:100%;border-collapse:collapse;font-size:12.5px}',
     '#idsRecCard th{text-align:left;color:var(--mut,#6b7a8a);font-weight:600;padding:3px 8px;border-bottom:1px solid var(--line,#dde1e7)}',
     '#idsRecCard td{padding:5px 8px;border-bottom:1px solid var(--line,#eef0f3);vertical-align:top;text-align:left;white-space:normal;overflow-wrap:break-word}',
-    '#idsRecCard th:nth-child(3),#idsRecCard td:nth-child(3){min-width:105px}',
+    '#idsRecCard th:nth-child(1),#idsRecCard td:nth-child(1){min-width:150px}',
+    '#idsRecCard th:nth-child(3),#idsRecCard td:nth-child(3){min-width:120px}',
+    '#idsRecCard th:nth-child(5),#idsRecCard td:nth-child(5){min-width:260px}',
     '#idsRecCard th,#idsRecCard td{text-align:left!important}',
     '#idsRecCard .pill{display:inline-block;border-radius:9px;padding:0 8px;font-size:11.5px;line-height:18px;background:#e6efff;color:#1d4ed8;white-space:nowrap}',
     '#idsRecCard .pill.soon{background:#fff4d6;color:#8a5a00}',
@@ -71,28 +74,49 @@
     }).catch(function (e) { st.loading = false; setMsg('The recordings viewer could not be unpacked: ' + (e && e.message || e), true); });
   }
 
+  /* The frame fires 'load' more than once: first for the empty about:blank page it starts with (Chrome fires that as soon as
+     the frame is put in the page), then for the DTA page (about:srcdoc). Only the DTA page is wired. The start-up check
+     looks at the frame's current document every time, waits for the DTA's own start, and only reports a problem if the DTA
+     page itself is loaded and still has not started after START_LIMIT_MS (busy pages keep getting more time). It is cancelled
+     the moment the viewer is wired, so it can never fire over a running viewer. */
+  var START_LIMIT_MS = 30000;
   function onFrameLoad() {
-    var w = W(), d = w.document, tries = 0;
-    var s = d.createElement('style'); s.id = 'idsEmbedCss'; s.textContent = EMBED_CSS; d.head.appendChild(s);
-    (function wait() {   // the DTA wires itself up at the end of its own script; then switch it to its Ford IDS page
+    var w = W(); if (!w) return;
+    var d; try { d = w.document; } catch (e) { return; }
+    if (!d || (d.URL !== 'about:srcdoc' && !d.getElementById('tab5'))) return;    // the initial about:blank page
+    if (d.__idsWired || d.__idsWaiting) return;
+    if (st.ready) { st.ready = false; requeue(); }                                   // the DTA page was loaded again: wire it again
+    d.__idsWaiting = true;
+    if (!d.getElementById('idsEmbedCss')) { var s = d.createElement('style'); s.id = 'idsEmbedCss'; s.textContent = EMBED_CSS; (d.head || d.documentElement).appendChild(s); }
+    var t0 = Date.now(), last = t0;
+    (function wait() {
+      if (W() !== w || w.document !== d || d.__idsWired) return;                       // replaced or already wired
       var b = d.querySelector('button[data-tab="5"]');
-      if (w.__F && b) { wire(w, d, b); return; }
-      if (++tries > 200) { st.loading = false; setMsg('The recordings viewer did not start. Reload the page and try again.', true); return; }
-      setTimeout(wait, 50);
+      if (w.__F && b) { clearTimeout(st.startTimer); wire(w, d, b); return; }
+      var now = Date.now();
+      if (now - last > 1000) t0 += now - last;                                         // the page was busy: do not count that time
+      last = now;
+      if (now - t0 > (st.startLimit || START_LIMIT_MS)) { st.loading = false; setMsg('The recordings viewer did not start. Reload the page and try again.', true); return; }
+      st.startTimer = setTimeout(wait, 50);
     })();
+  }
+  /* recordings that were shown go back in the queue (used if the DTA page has to be wired again) */
+  function requeue() {
+    window.IDSSession.state.recs.forEach(function (r) { if ((r.state === 'loaded' || r.state === 'pending') && r.buf && st.queue.indexOf(r) < 0) { r.state = 'pending'; st.queue.push(r); } });
   }
 
   function wire(w, d, tabBtn) {
-    var F = w.__F;
+    var F = w.__F, host = window;
+    d.__idsWired = true;
     tabBtn.click();
     var sec = d.querySelector('#tab5 section'), card = d.createElement('div'); card.id = 'idsRecCard'; card.className = 'card'; sec.insertBefore(card, sec.firstChild);
     // one way to open: the DTA's own "add a recording" buttons use this page's Open files instead
-    d.getElementById('f_fileIn').click = function () { window.IDSApp.openFiles(); };
+    d.getElementById('f_fileIn').click = function () { host.IDSApp.openFiles(); };
     // dropping files on the viewer goes through this page's drop handling, same as dropping on the Log Viewer
     ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(function (t) {
       w.addEventListener(t, function (ev) {
         ev.preventDefault(); ev.stopImmediatePropagation();
-        if (t === 'dragenter') window.IDSApp.showDrop(); else if (t === 'drop') window.IDSApp.onDrop(ev);
+        if (t === 'dragenter') host.IDSApp.showDrop(); else if (t === 'drop') host.IDSApp.onDrop(ev);
       }, true);
     });
     // keep this page in step when a recording is closed with its X, or the DTA session is closed
@@ -119,7 +143,7 @@
       recs.forEach(function (r) {
         var ps = out.filter(function (p) { return p._src === r; })[0];
         if (ps) {
-          r.state = 'loaded'; r.buf = null; r.loadInfo = ps;
+          r.state = 'loaded'; r.loadInfo = ps;
           r.basic = [ps.module + ' #' + (ps.index + 1), ps.pidCount + ' PIDs', (ps.kind === 'generic' ? 'generic OBD-II' : 'enhanced PCM'), Math.round(ps.tLast - ps.tFirst) + ' s'];
         } else if (r.state !== 'error') {
           r.state = 'error'; var seg = msg.split(' \u00b7 ').filter(function (x) { return x.indexOf(r.name + ':') === 0; })[0];
@@ -156,14 +180,18 @@
       h += '<div class="tablewrap"><table><thead><tr><th>Session</th><th>Log</th><th>Recording</th><th>Type</th><th>Details</th><th>Status</th></tr></thead><tbody>';
       S.sessions.forEach(function (c) {
         var recs = c.recIds.map(window.IDSSession.rec).filter(Boolean);
-        var extra = (c.side ? c.side + ' setup file' + (c.side === 1 ? '' : 's') + ' not shown' : '') + (c.errors.length ? (c.side ? ' · ' : '') + esc(c.errors.join('; ')) : '');
+        var bits = [];
+        if (c.fromTrs) bits.push('log read from the session file (.trs)');
+        if (c.side) bits.push(c.side + ' setup file' + (c.side === 1 ? '' : 's') + ' not shown');
+        if (c.errors.length) bits.push(esc(c.errors.join('; ')));
+        var extra = bits.join(' · ');
         if (!recs.length) { h += '<tr><td>' + esc(c.name) + '</td><td class="mut">' + esc(c.logNames.join(', ') || '—') + '</td><td colspan="4"><b>No recordings in this session.</b> <span class="mut">' + extra + '</span></td></tr>'; return; }
         recs.forEach(function (r, i) {
           var lg = r.logId != null ? logs.filter(function (l) { return l.id === r.logId; })[0] : null;
           var pill = r.status === 'placeholder' ? '<span class="pill soon">' + esc(r.note || r.typeLabel) + '</span>' : '<span class="pill">' + esc(r.typeLabel) + '</span>';
           var stat = r.state === 'loaded' ? '<span class="pill ok">Shown below</span>' : r.state === 'error' ? '<span class="pill bad">Could not be read</span><div class="mut">' + esc(r.error) + '</div>' :
             r.state === 'pending' ? '<span class="mut">Loading…</span>' : '<span class="mut">Not shown yet</span>';
-          h += '<tr><td>' + (i === 0 ? esc(c.name) + (extra ? '<div class="mut">' + extra + '</div>' : '') : '') + '</td><td>' + (lg ? esc(lg.name) + '<div class="mut">matched by ' + esc(r.matchBy) + '</div>' : '<span class="mut">' + (r.matchBy ? esc(r.matchBy) : 'not matched to a log') + '</span>') +
+          h += '<tr><td>' + (i === 0 ? esc(c.name) + (extra ? '<div class="mut">' + extra + '</div>' : '') : '') + '</td><td>' + (lg ? esc(/_IDS session log\.txt$/.test(lg.name) ? 'IDS session log (.trs)' : lg.name) + '<div class="mut">matched by ' + esc(r.matchBy) + '</div>' : '<span class="mut">' + (r.matchBy ? esc(r.matchBy) : 'not matched to a log') + '</span>') +
             '</td><td title="' + esc(r.path) + '">' + esc(r.nameInfo && r.nameInfo.label || r.name) + '</td><td>' + pill + '</td><td class="mut">' + esc((r.basic || []).join(' · ')) + '</td><td>' + stat + '</td></tr>';
         });
       });

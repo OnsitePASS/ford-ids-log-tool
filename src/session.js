@@ -1,8 +1,10 @@
 /* IDS sessions: one way to open anything.
    Whatever is opened or dropped (a session .zip, a folder, loose files, or a mix) goes through intake():
      - text / Word / PDF logs  -> the Log Viewer (returned to app.js as File objects, read there as always)
-     - .ddl recordings         -> the Recordings page (classified by recordings.js: Datalogger, Power Balance, other)
-     - setup files that IDS saves with recordings (.cfg .val .xml .trs .fbk_xml .sav) are counted and otherwise ignored
+     - .ddl / .pbl recordings  -> the Recordings page (classified by recordings.js: Datalogger, Power Balance, other)
+     - the IDS session log (.trs): a session archive has no text log; its .trs file holds the same lines IDS prints in
+       "IDS Log.txt". When a session has no text / Word / PDF log, its .trs is turned into that text and read as the log.
+     - other setup files that IDS saves with recordings (.cfg .val .xml .fbk_xml .sav) are counted and otherwise ignored
      - a .zip is opened and its contents are sorted the same way; one level of zip inside a zip is opened too
    A "session" here is one container: a zip, a top-level folder, or the loose files of one drop.
    After the logs are read, commit() matches each recording to a log (VIN, then time, then "only one log") and hands the
@@ -10,12 +12,12 @@
 (function () {
   'use strict';
   var R = window.IDSRecordings;
-  var LOG_RE = /\.(txt|text|log|docx|pdf)$/i, REC_RE = /\.ddl$/i, ZIP_RE = /\.zip$/i, SIDE_RE = /\.(cfg|val|xml|trs|fbk_xml|sav)$/i;
+  var LOG_RE = /\.(txt|text|log|docx|pdf)$/i, REC_RE = /\.(ddl|pbl)$/i, TRS_RE = /\.(trs|tro)$/i, ZIP_RE = /\.zip$/i, SIDE_RE = /\.(cfg|val|xml|trs|fbk_xml|sav)$/i;
   var S = { seq: 0, sessions: [], recs: [], listeners: [] };
 
   function base(p) { return String(p || '').replace(/^.*[\\/]/, ''); }
   function skip(name) { var b = base(name); return !b || /^\./.test(b) || /^~\$/.test(b) || /(^|\/)__MACOSX\//.test(name) || /\.DS_Store$/i.test(b) || b === 'Thumbs.db'; }
-  function kindOf(name) { if (skip(name)) return 'skip'; if (LOG_RE.test(name)) return 'log'; if (REC_RE.test(name)) return 'rec'; if (ZIP_RE.test(name)) return 'zip'; if (SIDE_RE.test(name)) return 'side'; return 'other'; }
+  function kindOf(name) { if (skip(name)) return 'skip'; if (LOG_RE.test(name)) return 'log'; if (REC_RE.test(name)) return 'rec'; if (TRS_RE.test(name)) return 'trs'; if (ZIP_RE.test(name)) return 'zip'; if (SIDE_RE.test(name)) return 'side'; return 'other'; }
 
   /* ---------- zip reading (central directory; stored or deflate; no zip64) ---------- */
   function zipList(u8) {
@@ -44,6 +46,40 @@
     return window.IDSParser.inflateRaw(comp);
   }
 
+  /* ---------- the IDS session log (.trs) ----------
+     int32 record count, then that many records of two strings (tag, text). A string is one length byte (0xFF = a uint16
+     length follows) then that many Windows-1252 bytes. The texts, one per line, are the lines of IDS Log.txt. */
+  function trsLines(u8) {
+    var dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength), n = u8.length, count = dv.getUint32(0, true), p = 4, out = [], dec;
+    try { dec = new TextDecoder('windows-1252'); } catch (e) { dec = new TextDecoder('latin1'); }
+    function str() {
+      if (p >= n) throw new Error('ends early');
+      var L = u8[p++];
+      if (L === 0xff) { if (p + 2 > n) throw new Error('ends early'); L = dv.getUint16(p, true); p += 2; if (L === 0xffff) { L = dv.getUint32(p, true); p += 4; } }
+      if (p + L > n) throw new Error('ends early');
+      var s = dec.decode(u8.subarray(p, p + L)); p += L; return s;
+    }
+    if (count < 1 || count > 2000000) throw new Error('not an IDS session log');
+    for (var i = 0; i < count; i++) { var tag = str(), text = str(); if (i < 3 && !/^[A-Za-z_]{2,40}$/.test(tag)) throw new Error('not an IDS session log'); out.push(text); }
+    if (p !== n) throw new Error('has ' + (n - p) + ' extra bytes');
+    return out;
+  }
+  function trsToFile(u8, name, mtime) {
+    var lines = trsLines(u8), b = base(name).replace(/\.(trs|tro)$/i, '');
+    var f = new File([lines.join('\r\n') + '\r\n'], b + '_IDS session log.txt', { type: 'text/plain', lastModified: mtime || Date.now() });
+    f.idsEntryPath = name; f.idsFromTrs = base(name); return f;
+  }
+  /* after a container is sorted: no text log in it -> its .trs becomes the log */
+  function useTrs(c, ctx) {
+    var t = c.trs || []; c.trs = [];
+    if (!t.length) return;
+    if (c.logNames.length) { c.side += t.length; return; }
+    t.forEach(function (x) {
+      try { var f = trsToFile(x.u8, x.name, x.mtime); f.idsContainer = c.id; c.logNames.push(f.name); c.fromTrs = (c.fromTrs || 0) + 1; ctx.logFiles.push(f); }
+      catch (e) { c.side++; c.errors.push(base(x.name) + ': the session log could not be read (' + (e && e.message || e) + ')'); }
+    });
+  }
+
   /* ---------- intake ---------- */
   function newContainer(name, kind) { var c = { id: ++S.seq, name: name, kind: kind, logNames: [], recIds: [], side: 0, other: 0, errors: [] }; S.sessions.push(c); return c; }
   function pathOf(f) { return f.webkitRelativePath || f.idsPath || ''; }
@@ -57,6 +93,7 @@
     var k = kindOf(name);
     if (k === 'log') { var f = toFile(u8, name, mtime); f.idsContainer = c.id; c.logNames.push(base(name)); ctx.logFiles.push(f); }
     else if (k === 'rec') addRec(c, name, u8, mtime, ctx);
+    else if (k === 'trs') (c.trs || (c.trs = [])).push({ name: name, u8: u8, mtime: mtime });
     else if (k === 'side') c.side++;
     else if (k === 'zip' && depth < 2) await openZip(c, u8, ctx, depth + 1);
     else if (k !== 'skip') c.other++;
@@ -86,9 +123,11 @@
         await openZip(c, new Uint8Array(await f.arrayBuffer()), ctx, 0);
       } else if (k === 'log') { f.idsContainer = c.id; c.logNames.push(f.name); ctx.logFiles.push(f); }
       else if (k === 'rec') addRec(c, path || f.name, new Uint8Array(await f.arrayBuffer()), f.lastModified, ctx);
+      else if (k === 'trs') (c.trs || (c.trs = [])).push({ name: path || f.name, u8: new Uint8Array(await f.arrayBuffer()), mtime: f.lastModified });
       else if (k === 'side') c.side++;
       else c.other++;
     }
+    ctx.sessions.forEach(function (c) { useTrs(c, ctx); });
     // drop containers that ended up with nothing in them
     ctx.sessions = ctx.sessions.filter(function (c) { var keep = c.logNames.length || c.recIds.length || c.side || c.errors.length; if (!keep) S.sessions.splice(S.sessions.indexOf(c), 1); return keep; });
     ctx.empty = !ctx.logFiles.length && !ctx.recs.length;
@@ -146,5 +185,5 @@
   function changed() { S.listeners.forEach(function (fn) { try { fn(); } catch (e) { } }); }
 
   window.IDSSession = { state: S, intake: intake, commit: commit, kindOf: kindOf, rec: rec, sessionOf: sessionOf, remove: remove, clear: clear, onChange: function (fn) { S.listeners.push(fn); },
-    count: function () { return S.recs.length; }, zipList: zipList };
+    count: function () { return S.recs.length; }, zipList: zipList, trsLines: trsLines };
 })();
