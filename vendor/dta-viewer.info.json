@@ -1,0 +1,9 @@
+{
+  "source": "DTA 2.5.2",
+  "source_sha256_16": "61598a7785c6477b",
+  "vendored_sha256_16": "2db5eafa31307315",
+  "drive_links_removed": 3,
+  "bytes": 1550606,
+  "gz_b64_bytes": 625888,
+  "note": "Verbatim DTA build except the Google Drive links were replaced by about:blank."
+}
