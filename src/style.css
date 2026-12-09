@@ -250,8 +250,6 @@ body.merged header>button.closebtn{background:transparent;border-color:#ffb020;c
 .gmenu .gm-d{font-size:12px;color:var(--muted);margin:5px 2px 2px}
 body.pg-rec #gearWrap{display:none}
 body.pg-pb #batchBtns{display:none}
-body.nosess #side{display:none}
-body.nosess #main{grid-template-columns:minmax(0,1fr)}
 #nolog{display:flex;align-items:center;justify-content:center;height:100%;padding:20px}
 #nolog[hidden],#welcome[hidden]{display:none}
 button.big{font-size:15px;padding:9px 26px;font-weight:650}
@@ -264,7 +262,6 @@ button.big{font-size:15px;padding:9px 26px;font-weight:650}
 #advBody[hidden]{display:none}
 .advblock{margin:0 0 12px}.advblock:last-child{margin-bottom:0}
 .advblock p{margin:5px 2px 0}
-#advBody .ppanel{margin:0;background:var(--panel)}
 .sessinfo{color:var(--text);font-weight:600;overflow:hidden;text-overflow:ellipsis}
 .sessinfo[hidden]{display:none}
 .sessinfo .svin{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-weight:650}

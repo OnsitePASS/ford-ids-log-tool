@@ -29,9 +29,7 @@ with sync_playwright() as p:
     pg.goto("file://" + APP)
     if pg.title() != "Ford IDS Diagnostic Report": fails.append("browser tab title: %r" % pg.title())
     if pg.inner_text("header h1") != "Ford IDS Diagnostic Report": fails.append("app header title")
-    # paste panel: now under "Advanced" on the home card (folded away by default); open and empty once expanded
-    if pg.is_visible("#pastePanel #pasteText"): fails.append("paste panel should be folded away under Advanced on load")
-    pg.click("#advToggle")
+    # inline paste panel: open and empty on page load, no Paste text button or pop-up any more
     if not pg.is_visible("#pastePanel #pasteText") or not pg.is_visible("#pasteOk") or not pg.is_visible("#pasteCancel"): fails.append("paste panel not open on load")
     if pg.inner_text("#pastePanel h3") != "Paste a log": fails.append("paste panel title")
     if pg.get_attribute("#pasteName", "placeholder") != "e.g. [VIN]_IDS Log" or pg.get_attribute("#pasteText", "placeholder") != "Paste the IDS log text here": fails.append("paste placeholders")
@@ -39,8 +37,7 @@ with sync_playwright() as p:
     if pg.query_selector("#btnPaste, #btnPaste2, #pasteDlg"): fails.append("old paste button/pop-up still present")
     if pg.is_visible("#welcome .drop") is False: fails.append("drop zone hidden")
     box = pg.query_selector("#pastePanel").bounding_box()
-    if not (260 <= box["width"] <= 640): fails.append("paste panel width %d" % box["width"])
-    pg.click("#advToggle")
+    if not (260 <= box["width"] <= 320): fails.append("paste panel width %d" % box["width"])
     pg.set_input_files("#fileIn", files)
     pg.wait_for_function("window.IDSApp.state.logs.length === %d" % len(files), timeout=60000)
     st = pg.evaluate("window.IDSApp.state.logs.map(l => ({name: l.name, error: l.error, res: l.res}))")
@@ -180,13 +177,7 @@ with sync_playwright() as p:
     if "<h1>Ford IDS Diagnostic Report</h1><div class=\"sub\">Overview</div>" not in ov or "Prepared by <b>OnsitePASS</b>" not in ov: fails.append("overview print header")
     # paste panel: Cancel clears and the panel stays; Read log reads like the old pop-up did, then clears
     txt0 = open([f for f in files if f.endswith(".txt")][0], encoding="utf-8").read()
-    pg.click("#btnClose"); pg.click("#dlgOk"); pg.wait_for_timeout(300)   # back to the home card (Close Session)
-    pg.click("#advToggle")
     n0 = pg.evaluate("IDSApp.state.logs.length")
-    pg.click("#pasteToggle")
-    if pg.is_visible("#pasteText") or not pg.is_visible("#pastePanel h3"): fails.append("collapse")
-    pg.click("#pasteToggle")
-    if not pg.is_visible("#pasteText"): fails.append("expand")
     pg.fill("#pasteName", "x"); pg.fill("#pasteText", "y"); pg.click("#pasteCancel")
     if pg.input_value("#pasteName") or pg.input_value("#pasteText") or not pg.is_visible("#pasteText"): fails.append("Cancel should clear and keep the panel")
     if pg.evaluate("IDSApp.state.logs.length") != n0: fails.append("Cancel added a log")
@@ -195,7 +186,12 @@ with sync_playwright() as p:
     pg.fill("#pasteText", txt0); pg.fill("#pasteName", "pasted"); pg.click("#pasteOk")
     last = pg.evaluate("(() => { const l = IDSApp.state.logs[IDSApp.state.logs.length-1]; return {n: IDSApp.state.logs.length, name: l.name, ok: l.res !== null, sel: IDSApp.state.sel}; })()")
     if last["n"] != n0 + 1 or last["name"] != "pasted" or not last["ok"] or last["sel"] != n0: fails.append("paste failed: %s" % last)
-    if pg.input_value("#pasteText"): fails.append("panel should be empty after Read log")
+    if pg.input_value("#pasteText") or not pg.is_visible("#pasteText"): fails.append("panel should stay open and empty after Read log")
+    # collapse / expand
+    pg.click("#pasteToggle")
+    if pg.is_visible("#pasteText") or not pg.is_visible("#pastePanel h3"): fails.append("collapse")
+    pg.click("#pasteToggle")
+    if not pg.is_visible("#pasteText"): fails.append("expand")
     b.close()
 
 print("logs: %d  browser==CLI checks done" % len(files))
