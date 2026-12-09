@@ -54,6 +54,23 @@ z3 = mk('three.zip', recordings=3)
 z0 = mk('none.zip', recordings=0)
 zpb = mk('pb.zip', recordings=2, power_balance=1)
 fol = mk('folder_session', recordings=2, folder=True)
+ztrs = mk('IDS_SessionArchive_synthetic.zip', recordings=2, as_trs=True, pbls=2)     # like a real session archive: log only in the .trs
+loose_trs = os.path.join(tmp, '#1#######%s~12~SYN1~3.5L~FILE_7~1.trs' % L.VIN[-8:]); open(loose_trs, 'wb').write(S.trs(L.build()))
+bad_trs = os.path.join(tmp, 'broken.trs'); open(bad_trs, 'wb').write(S.trs(L.build())[:900])
+OVERLAP_JS = r"""(sel) => { const root = document.querySelector(sel); if (!root) return ['no ' + sel];
+  const els = [...root.querySelectorAll('*')].filter(e => e.checkVisibility({opacityProperty: true, visibilityProperty: true}) && [...e.childNodes].some(n => n.nodeType === 3 && n.textContent.trim()));
+  const box = e => { const r = document.createRange(); let b = null;
+    for (const n of e.childNodes) if (n.nodeType === 3 && n.textContent.trim()) { r.selectNodeContents(n); for (const q of r.getClientRects()) { if (q.width < 1 || q.height < 1) continue;
+      b = b ? {l: Math.min(b.l, q.left), t: Math.min(b.t, q.top), r: Math.max(b.r, q.right), b: Math.max(b.b, q.bottom)} : {l: q.left, t: q.top, r: q.right, b: q.bottom}; } }
+    for (let a = e; b && a; a = a.parentElement) { const cs = getComputedStyle(a); if (/(auto|scroll|hidden|clip)/.test(cs.overflowX + cs.overflowY)) { const c = a.getBoundingClientRect();
+      b = {l: Math.max(b.l, c.left), t: Math.max(b.t, c.top), r: Math.min(b.r, c.right), b: Math.min(b.b, c.bottom)}; if (b.r <= b.l || b.b <= b.t) b = null; } }
+    return b; };
+  const R = els.map(box), out = [];
+  for (let i = 0; i < els.length; i++) for (let j = i + 1; j < els.length; j++) { const a = R[i], c = R[j]; if (!a || !c || els[i].contains(els[j]) || els[j].contains(els[i])) continue;
+    const w = Math.min(a.r, c.r) - Math.max(a.l, c.l), h = Math.min(a.b, c.b) - Math.max(a.t, c.t);
+    if (w > 2 && h > 2) out.push(els[i].textContent.trim().slice(0, 30) + ' / ' + els[j].textContent.trim().slice(0, 30)); }
+  return out; }"""
+
 VIN = L.VIN; VIN2 = L.fix_vin('1FTSN1E4_KK900077')
 loose_log = os.path.join(tmp, 'loose_%s_IDS Log.txt' % VIN); open(loose_log, 'w').write(L.build(vin=VIN))
 loose_ddl = os.path.join(tmp, '#1#######%s~12~SYN1~3.5L~FILE_1~1~DATALOGGER~0.ddl' % VIN[-8:]); open(loose_ddl, 'wb').write(D.build())
@@ -178,7 +195,7 @@ with sync_playwright() as p:
     pg.set_input_files('#dirIn', fol)
     chk('session FOLDER (Open folder): log + recordings sorted automatically', until(lambda: logs_n() == 1 and tab_text() == 'Recordings (2)'), (logs_n(), tab_text()))
     chk('  ...folder name is the session', js("window.IDSSession.state.sessions[0].name") == 'folder_session' and js("window.IDSSession.state.sessions[0].kind") == 'folder')
-    chk('  ...5 setup files (.cfg .val .xml .trs .fbk_xml) are counted, not treated as logs', js("window.IDSSession.state.sessions[0].side") == 5 and logs_n() == 1)
+    chk('  ...4 setup files (.cfg .val .xml .fbk_xml) are counted, not treated as logs', js("window.IDSSession.state.sessions[0].side") == 4 and logs_n() == 1)
     fresh()
     pg.set_input_files('#fileIn', [z3, loose_log])
     chk('mix: session .zip + a loose log: 2 logs, 3 recordings', until(lambda: logs_n() == 2 and tab_text() == 'Recordings (3)'), (logs_n(), tab_text()))
@@ -228,6 +245,70 @@ with sync_playwright() as p:
     chk('  ...plain delimited rows (columns split by spaces/tabs/|) are detected too', len(d) == 1 and d[0]['cols'] == ['Cyl', 'RPM', 'Val'] and len(d[0]['rows']) == 3, d)
     chk('  ...ordinary lines give no table', js("window.IDSTestTables.detect({details:['(PCM) Part Number = X','a','b','c']}).length") == 0)
     chk('  ...hook exists for a nicer per-test view', js("Array.isArray(window.IDSTestTables.renderers)"))
+
+    # ===== H. the session log inside an IDS session file (.trs), Power Balance .pbl =====
+    fresh()
+    lines = L.build().rstrip('\n').split('\n')
+    got = js("b => Array.from(window.IDSSession.trsLines(Uint8Array.from(atob(b), c => c.charCodeAt(0))))", base64.b64encode(S.trs(L.build())).decode())
+    chk('.trs reader: gives back exactly the lines of the log (record count, length bytes, Windows-1252)', got == lines, (len(got), len(lines)))
+    pg.set_input_files('#fileIn', ztrs)
+    chk('session archive with no text log: the log is read from its .trs into the Log Viewer', until(lambda: logs_n() == 1) and js("window.IDSApp.state.logs[0].name").endswith('_IDS session log.txt') and not js("window.IDSApp.state.logs[0].error"), js("window.IDSApp.state.logs.map(l=>[l.name,l.error])"))
+    chk('  ...the report has the tests and DTC reads of that log', js("[window.IDSApp.state.logs[0].res.tests.length, window.IDSApp.state.logs[0].res.dtc_reads.length]") == [3, 3], js("[window.IDSApp.state.logs[0].res.tests.length, window.IDSApp.state.logs[0].res.dtc_reads.length]"))
+    chk('  ...opens on the Log Viewer (not the paste box)', pg.is_visible('#main') and not pg.is_visible('#welcome'))
+    chk('  ....pbl files count as Power Balance recordings: "Recordings (4)"', tab_text() == 'Recordings (4)' and sorted(r['type'] for r in recs()) == ['datalogger', 'datalogger', 'powerbalance', 'powerbalance'], (tab_text(), recs()))
+    chk('  ...every recording matched to that log by VIN', all(r['by'] == 'VIN' for r in recs()), recs())
+    pbinfo = js("window.IDSSession.state.recs.filter(r=>r.type==='powerbalance').map(r=>r.basic.join(' | '))")
+    chk('  ...Power Balance basic info read from the .pbl header (cylinders, samples, trigger window, rpm)', all('6 cylinders' in x and '60 samples' in x and 'trigger window' in x and 'rpm' in x for x in pbinfo), pbinfo)
+    pg.click('#pgRec'); until(lambda: loaded() == 2)
+    card = js(f"{W}.document.getElementById('idsRecCard').innerText")
+    chk('  ...the card says where the log came from, and shows the Power Balance placeholder', 'log read from the session file (.trs)' in card and 'Power Balance \u2014 viewer coming soon' in card and 'IDS session log (.trs)' in card, card[:400])
+    fresh()
+    pg.set_input_files('#fileIn', loose_trs)
+    chk('a loose .trs on its own is read as the log', until(lambda: logs_n() == 1) and js("window.IDSApp.state.logs[0].res.tests.length") == 3)
+    fresh()
+    pg.set_input_files('#fileIn', [bad_trs, loose_ddl])
+    chk('a broken .trs is reported, not a crash; its recording still opens', until(lambda: tab_text() == 'Recordings (1)') and logs_n() == 0 and 'session log could not be read' in js("JSON.stringify(window.IDSSession.state.sessions.map(s=>s.errors))"), js("JSON.stringify(window.IDSSession.state.sessions.map(s=>s.errors))"))
+    pg.set_input_files('#fileIn', loose_log); until(lambda: logs_n() == 1)
+    pg.click('#tabs button[data-tab="tests"]') if pg.query_selector('#tabs button[data-tab="tests"]') else None
+    tabs_txt = js("[...document.querySelectorAll('#view table.ttab')].map(t=>t.innerText.replace(/\\s+/g,' '))")
+    chk('Power Balance "Cylinder N.   Value   X" rows (IDS layout) are a table under Power Balance', any('Cylinder 3' in x and '-11' in x for x in tabs_txt), tabs_txt)
+    chk('  ...a Relative Compression re-run logged without a new Start line is shown as Run 2 under Relative Compression, once', sum('run 2' in x.lower() and 'logged values' in x.lower() and '-8 %' in x for x in tabs_txt) == 1 and sum('CYL 3' in x for x in tabs_txt) == 2, tabs_txt)
+
+    # ===== I. start-up check: no false "did not start", and a message never covers the viewer =====
+    fresh()
+    pg.set_input_files('#fileIn', z3); until(lambda: tab_text() == 'Recordings (3)'); pg.click('#pgRec'); until(lambda: loaded() == 3)
+    pg.wait_for_timeout(11500)      # the old check fired here, 10 s after start, from the frame's first (about:blank) load
+    chk('no false "did not start" 11 s after a normal start', js("document.getElementById('viewerMsg').hidden") and js("window.IDSViewer.state.ready"), js("document.getElementById('viewerMsg').textContent"))
+    for wd in (1024, 1280, 1440):
+        pg.set_viewport_size({'width': wd, 'height': 900}); pg.wait_for_timeout(500)
+        fr = pg.frame_locator('#viewerFrame')
+        ov = pg.frames[1].evaluate(OVERLAP_JS, '#tab5')
+        chk('no overlapping text on the Recordings page (cards, PID chart lanes) at %d px' % wd, not ov, ov[:6])
+        hdr = js(f"(() => {{ const h = document.getElementById('hdr').getBoundingClientRect(), f = document.getElementById('viewerFrame').getBoundingClientRect(); const d = {W}.document;" +
+                 " return [...d.querySelectorAll('header .dta-row1 > *')].filter(e => e.checkVisibility()).map(e => e.getBoundingClientRect()).filter(r => r.width > 0 && r.left + f.left < h.right - 1 && r.top + f.top < h.bottom - 1).length })()")
+        chk('  ...the page header does not cover the viewer\'s own header items at %d px' % wd, hdr == 0, hdr)
+    pg.set_viewport_size({'width': 1440, 'height': 900})
+    b.close()
+
+    # slow start: the DTA takes 16 s to come up and blocks the page for 2 s; the check must wait, not fire
+    b = p.chromium.launch(); c2 = b.new_context(viewport={'width': 1440, 'height': 900}); pg = c2.new_page(); js = pg.evaluate
+    pg.on('pageerror', lambda e: errors.append('pageerror: ' + str(e)))
+    c2.add_init_script("""(() => { if (location.href !== 'about:srcdoc') return; const t0 = Date.now(); let v;
+      Object.defineProperty(window, '__F', { configurable: true, get() { return Date.now() - t0 > (window.__slowMs || 16000) ? v : undefined; }, set(x) { v = x; } });
+      if (window.parent.__never) Object.defineProperty(window, '__F', { configurable: true, get() { return undefined; }, set(x) { } });
+      addEventListener('load', () => { const e = Date.now() + 2000; while (Date.now() < e) {} }); })()""")
+    pg.goto(URL)
+    pg.set_input_files('#fileIn', z3); until(lambda: tab_text() == 'Recordings (3)'); pg.click('#pgRec')
+    pg.wait_for_timeout(11000)
+    chk('slow start (16 s, page busy 2 s): no "did not start" while it is still coming up', js("document.getElementById('viewerMsg').textContent") != 'The recordings viewer did not start. Reload the page and try again.' and not js("window.IDSViewer.state.ready"), js("[document.getElementById('viewerMsg').textContent, window.IDSViewer.state.ready]"))
+    chk('  ...then it starts and shows the recordings, with no message left', until(lambda: js("window.IDSViewer.state.ready") and loaded() == 3, 20) and js("document.getElementById('viewerMsg').hidden"), js("document.getElementById('viewerMsg').textContent"))
+    # a viewer that really never starts: the message shows ABOVE the viewer, never on top of it
+    pg.goto('about:blank'); pg.goto(URL); js("window.__never = true; window.IDSViewer.state.startLimit = 1500; 0")
+    pg.set_input_files('#fileIn', z3); until(lambda: tab_text() == 'Recordings (3)'); pg.click('#pgRec')
+    chk('a real start failure is still reported (after the time limit)', until(lambda: 'did not start' in js("document.getElementById('viewerMsg').textContent"), 15))
+    geo = js("(() => { const m = document.getElementById('viewerMsg').getBoundingClientRect(), f = document.getElementById('viewerFrame').getBoundingClientRect(); const cx = f.left + f.width / 2, cy = f.top + f.height / 2;" +
+             " return { overlap: Math.max(0, Math.min(m.bottom, f.bottom) - Math.max(m.top, f.top)) > 0 && Math.max(0, Math.min(m.right, f.right) - Math.max(m.left, f.left)) > 0, hit: document.elementFromPoint(cx, cy).id } })()")
+    chk('  ...the message line does not cover the viewer (clicks still reach it)', not geo['overlap'] and geo['hit'] == 'viewerFrame', geo)
     b.close()
 
 chk('no network requests (nothing leaves the page)', not reqs, reqs)

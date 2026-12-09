@@ -72,6 +72,8 @@ There are two pages at the top: **Log Viewer** and **Recordings (n)**. You do no
 3. Open **Recordings** to see them. Datalogger recordings show as PID charts (the Ford IDS page of the Diagnostic Tool Analyzer: PID list, math channels, overlay, readout, spectrum, units, print). The X on a recording's tab removes it. A card at the top lists every recording in the session, which log it belongs to, its type and its basic info.
 4. **Power Balance** recordings are listed as "Power Balance — viewer coming soon" with their basic info. They are counted, and nothing breaks.
 
+An IDS session archive (`IDS_SessionArchive~….zip`) has no text log in it: the tool reads the session log from its `.trs` file instead, so the Log Viewer fills by itself. Power Balance recordings are the `.pbl` files.
+
 A loose text log goes to the Log Viewer and a loose `.ddl` goes to Recordings, again with nothing to choose. When a recording is opened together with logs, it is matched to the right log by VIN (or by the time it was saved).
 
 If a test wrote its data as rows in the log (for example Relative Compression), the **Tests** view shows it as a small table.
