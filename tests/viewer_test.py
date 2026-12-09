@@ -261,7 +261,7 @@ with sync_playwright() as p:
     chk('  ...Power Balance basic info read from the .pbl header (cylinders, samples, trigger window, rpm)', all('6 cylinders' in x and '60 samples' in x and 'trigger window' in x and 'rpm' in x for x in pbinfo), pbinfo)
     pg.click('#pgRec'); until(lambda: loaded() == 2)
     card = js(f"{W}.document.getElementById('idsRecCard').innerText")
-    chk('  ...the card says where the log came from, and shows the Power Balance placeholder', 'log read from the session file (.trs)' in card and 'Power Balance \u2014 viewer coming soon' in card and 'IDS session log (.trs)' in card, card[:400])
+    chk('  ...the card says where the log came from, and lists the Power Balance recordings as shown below (not "coming soon")', 'log read from the session file (.trs)' in card and 'Power Balance recording' in card and 'coming soon' not in card and 'IDS session log (.trs)' in card, card[:400])
     fresh()
     pg.set_input_files('#fileIn', loose_trs)
     chk('a loose .trs on its own is read as the log', until(lambda: logs_n() == 1) and js("window.IDSApp.state.logs[0].res.tests.length") == 3)
@@ -273,6 +273,135 @@ with sync_playwright() as p:
     tabs_txt = js("[...document.querySelectorAll('#view table.ttab')].map(t=>t.innerText.replace(/\\s+/g,' '))")
     chk('Power Balance "Cylinder N.   Value   X" rows (IDS layout) are a table under Power Balance', any('Cylinder 3' in x and '-11' in x for x in tabs_txt), tabs_txt)
     chk('  ...a Relative Compression re-run logged without a new Start line is shown as Run 2 under Relative Compression, once', sum('run 2' in x.lower() and 'logged values' in x.lower() and '-8 %' in x for x in tabs_txt) == 1 and sum('CYL 3' in x for x in tabs_txt) == 2, tabs_txt)
+
+
+    # ===== J. Power Balance viewer (.pbl) =====
+    def pb_bytes(cyl, **kw): return base64.b64encode(S.pbl(cyl, **kw)).decode()
+    P = f"{W}.document"
+    # J1. reader: every cylinder count, values / times / order / trigger / rpm exactly as written
+    fresh()
+    for cyl in (4, 6, 8, 10):
+        for irr in (False, True):
+            m = S.pbl_model(cyl, irregular=irr)
+            got = js("""([b]) => { const u = Uint8Array.from(atob(b), c => c.charCodeAt(0)), m = window.IDSPowerBalance.parse(u.buffer);
+              return m.ok ? { n: m.n, order: m.order, trig: m.trig, t: Array.from(m.t), rpm: Array.from(m.rpm), vals: m.cols.map(c => Array.from(c.v)), unit: m.unit, warn: m.warn } : m; }""", [pb_bytes(cyl, irregular=irr)])
+            ok = got.get('n') == m['n'] and got['order'] == m['order'] and got['trig'] == m['trig'] and got['t'] == m['t'] and got['rpm'] == m['rpm'] and got['vals'] == [m['vals'][c] for c in m['order']] and got['unit'] is None and not got['warn']
+            chk('.pbl reader, %d cylinders%s: samples, times, stored cylinder order %s, values, rpm, trigger all as written; no unit invented' % (cyl, ' (irregular timing)' if irr else '', m['order']), ok, (got.get('n'), got.get('order'), got.get('why')))
+    chk('.pbl reader: a cut-short file, zeros and 3 bytes are refused without an error', js("([b]) => { const u = Uint8Array.from(atob(b), c => c.charCodeAt(0)); return [window.IDSPowerBalance.parse(u.buffer.slice(0, 500)).ok, window.IDSPowerBalance.parse(new ArrayBuffer(64)).ok, window.IDSPowerBalance.parse(new Uint8Array([1,2,3]).buffer).ok]; }", [pb_bytes(6)]) == [False, False, False])
+    # J2. playback timing: real time from the stored timestamps
+    m = S.pbl_model(6, n=60, step=200, irregular=True); T = m['t']
+    def idx_at(ms, T=T):
+        k = 0
+        for i, x in enumerate(T):
+            if x <= ms: k = i
+        return k
+    for sp in (0.5, 1, 2, 4):
+        got = js("""([t, sp, ms]) => { const p = new window.IDSPowerBalance.Player(Int32Array.from(t)); p.speed = sp; p.play(); p.advance(ms); return [p.i, p.ms, p.playing]; }""", [T, sp, 1000])
+        chk('playback at %sx: after 1 s of real time the clock moved %d ms and shows sample %d' % (sp, 1000 * sp, idx_at(T[0] + 1000 * sp)), got[0] == idx_at(T[0] + 1000 * sp) and abs(got[1] - (T[0] + 1000 * sp)) < 1e-6, got)
+    got = js("""([t]) => { const p = new window.IDSPowerBalance.Player(Int32Array.from(t)); p.speed = 4; p.play(); const out = []; for (let k = 0; k < 400; k++) p.advance(50); out.push(p.i, p.playing); p.play(); out.push(p.i, p.playing); p.step(1); out.push(p.i, p.playing); p.step(-1); p.step(-1); out.push(p.i); return out; }""", [T])
+    chk('playback: stops on the last sample; Play at the end starts again from the first; step back / forward pauses and moves one sample', got == [59, False, 0, True, 1, False, 0], got)
+    chk('playback: sample lookup by time is the last sample at or before it', js("([t, ms]) => window.IDSPowerBalance.indexAtTime(Int32Array.from(t), ms)", [T, T[30] + 1]) == idx_at(T[30] + 1) and js("([t]) => window.IDSPowerBalance.indexAtTime(Int32Array.from(t), -99999)", [T]) == 0)
+    # J3. summary maths and the "furthest" mark
+    m = S.pbl_model(8, n=60)
+    for (a, b2) in ((0, 59), (m['trig'], 59), (5, 20)):
+        sm = js("([b, a, z]) => { const u = Uint8Array.from(atob(b), c => c.charCodeAt(0)), m = window.IDSPowerBalance.parse(u.buffer); return window.IDSPowerBalance.summary(m, a, z).rows; }", [pb_bytes(8), a, b2])
+        ok = True
+        for r in sm:
+            v = m['vals'][r['cyl']][a:b2 + 1]
+            ok = ok and abs(r['avg'] - sum(v) / len(v)) < 1e-9 and r['min'] == min(v) and r['max'] == max(v) and r['spread'] == max(v) - min(v) and r['n'] == len(v)
+        chk('summary %d..%d: per-cylinder average, min, max, spread and sample count match the values written' % (a, b2), ok, sm[:2])
+    sm = js("([b]) => { const u = Uint8Array.from(atob(b), c => c.charCodeAt(0)), m = window.IDSPowerBalance.parse(u.buffer); return window.IDSPowerBalance.summary(m, 0, m.n - 1).rows; }", [pb_bytes(8)])
+    weak = m['order'][2]
+    chk('summary: the cylinder furthest below the others is marked "lowest contribution" (cylinder %d); neutral wording only' % weak, [r['cyl'] for r in sm if r['flag']] == [weak] and [r['flag'] for r in sm if r['flag']] == ['lowest contribution'], [(r['cyl'], r['flag'], round(r['dev'], 1)) for r in sm])
+    # J4. column order: the stored (IDS) order is the default; firing order from a small table by engine, or typed and remembered
+    chk('column order: the built-in firing-order table has 5.0L = 1-3-7-2-6-5-4-8 and nothing else', js("JSON.stringify(Object.keys(window.IDSPowerBalance.ENGINES).map(k => [k, window.IDSPowerBalance.ENGINES[k].firing.join('-')]))") == '[["5.0L","1-3-7-2-6-5-4-8"]]')
+    # J5. a whole session with 3 Power Balance recordings (8 cylinders, engine from the .cfg)
+    zpb8 = mk('pb8.zip', recordings=2, as_trs=True, pbls=3, pbl_cyl=8, engine='5.0L')
+    ready3 = lambda: js("window.IDSViewer.state.pb && window.IDSViewer.state.pb.count()") == 3
+    fresh(); pg.set_input_files('#fileIn', zpb8)
+    chk('3 .pbl files in one session: the tab says "Recordings (5)" (2 datalogger + 3 Power Balance)', until(lambda: tab_text() == 'Recordings (5)'), tab_text())
+    pg.click('#pgRec'); until(ready3)
+    pbtabs = js(f"[...{P}.querySelectorAll('#idsPbWrap .pbtab .pbname')].map(e => e.textContent)")
+    chk('  ...each .pbl has its own tab with its name', pbtabs == ['PB TEST #1', 'PB TEST #2', 'PB TEST #3'], pbtabs)
+    chk('  ...the engine comes from the session .cfg (5.0L)', js("window.IDSSession.engineOf(window.IDSSession.state.recs.find(r => r.type === 'powerbalance'))") == '5.0L')
+    lab = js(f"{P}.querySelector('#idsPbWrap .pbv.on .pbordlabel').textContent")
+    chk('  ...default is "IDS order" = the order stored in the file, and it says when that equals the firing order', lab.startswith('IDS order 1-3-7-2-6-5-4-8') and 'same as the firing order for 5.0L' in lab, lab)
+    cols0 = js("window.IDSViewer.state.pb.api(window.IDSSession.state.recs.find(r => r.type === 'powerbalance').id).columns()")
+    chk('  ...columns follow the cylinder order stored in the .pbl', cols0 == S.ORDERS[8], cols0)
+    js(f"{P}.querySelector('#idsPbWrap .pbv.on .pbord').value = 'firing'; {P}.querySelector('#idsPbWrap .pbv.on .pbord').onchange(); 0")
+    lab = js(f"{P}.querySelector('#idsPbWrap .pbv.on .pbordlabel').textContent")
+    chk('  ...Firing order (5.0L, built-in) = 1-3-7-2-6-5-4-8 and the label says it matches the file order', lab.startswith('Firing order 1-3-7-2-6-5-4-8 (built-in table, 5.0L)') and 'same as the IDS order' in lab, lab)
+    js(f"{P}.querySelectorAll('#idsPbWrap .pbtab .pbname')[1].click(); 0")
+    chk('  ...clicking another tab shows that recording only', js(f"[...{P}.querySelectorAll('#idsPbWrap .pbv')].map(e => e.classList.contains('on'))") == [False, True, False])
+    js(f"{P}.querySelectorAll('#idsPbWrap .pbtab button')[1].click(); 0")
+    chk('  ...closing a Power Balance tab with its X lowers the count: "Recordings (4)"', until(lambda: tab_text() == 'Recordings (4)') and js("window.IDSViewer.state.pb.count()") == 2, tab_text())
+    # J6. the view: current / persistence lines, run, scrub, step, trigger mark, RPM
+    fresh(); pg.set_input_files('#fileIn', zpb8); until(lambda: tab_text() == 'Recordings (5)'); pg.click('#pgRec'); until(ready3)
+    pbrecs = js("window.IDSSession.state.recs.filter(r => r.type === 'powerbalance').map(r => r.id)")
+    pid = pbrecs[0]; A = f"window.IDSViewer.state.pb.api({pid})"
+    js(f"{A}.player.seek(45); {A}.draw(); 0")
+    chk('view: the graph has a blue current line and gray older lines, and the trigger mark sits on the scrubber', js(f"(() => {{ const c = {P}.querySelector('#idsPbWrap .pbv.on .pbgraph'); const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let blue = 0, gray = 0; for (let i = 0; i < d.length; i += 4) {{ if (d[i + 3] && d[i] < 60 && d[i + 2] > 180) blue++; else if (d[i + 3] > 40 && Math.abs(d[i] - d[i + 2]) < 25 && d[i] > 90 && d[i] < 215 && Math.abs(d[i] - d[i + 1]) < 25) gray++; }} return blue > 100 && gray > 100 && !!{P}.querySelector('#idsPbWrap .pbv.on .pbtrig'); }})()"))
+    for n_, want in ((30, 30), (10, 10), (0, 0)):
+        js(f"{A}.player.seek(45); {A}.setPersist({n_}); 0"); got = js(f"{A}.persistCount()")
+        chk('persistence: "older samples shown" = %d at sample 46 gives %d gray samples' % (n_, want), got == want, got)
+    js(f"{A}.player.seek(8); {A}.setPersist(30); 0"); chk('persistence: near the start only the samples that exist are shown (8)', js(f"{A}.persistCount()") == 8)
+    js(f"{A}.player.seek(45); {P}.querySelector('#idsPbWrap .pbv.on .pball').checked = true; {P}.querySelector('#idsPbWrap .pbv.on .pball').onchange(); 0")
+    chk('persistence: "all" shows every earlier sample (45)', js(f"{A}.persistCount()") == 45)
+    js(f"{P}.querySelector('#idsPbWrap .pbv.on .pball').checked = false; 0")
+    yr = js(f"{A}.yRange()")
+    chk('vertical range: IDS preset is -60 .. +40', (yr['lo'], yr['hi']) == (-60, 40) and yr['ticks'] == [40, 20, 0, -20, -40, -60], yr)
+    js(f"{P}.querySelector('#idsPbWrap .pbv.on .pbyr').value = 'auto'; {P}.querySelector('#idsPbWrap .pbv.on .pbyr').onchange(); 0")
+    yr = js(f"{A}.yRange()")
+    chk('vertical range: auto-zoom fits the shown samples (a tighter range around 0)', yr['hi'] - yr['lo'] < 100 and yr['lo'] <= -5 and yr['hi'] >= 5, yr)
+    js(f"{A}.player.seek(20); {A}.draw(); 0")
+    rpm_m = S.pbl_model(8, seed=0)['rpm']
+    got = js(f"[{P}.querySelector('#idsPbWrap .pbv.on .pbrpmv').textContent, {P}.querySelector('#idsPbWrap .pbv.on .pbgauge i').style.width]")
+    chk('RPM: the value box shows the current sample (%d) and the bar is scaled to 0-6000' % rpm_m[20], got[0] == str(rpm_m[20]) and abs(float(got[1].rstrip('%')) - rpm_m[20] / 60) < 0.01, got)
+    fr = pg.frame_locator('#viewerFrame')
+    js(f"{A}.player.seek(10); {A}.draw(); 0")
+    fr.locator('#idsPbWrap .pbv.on .pbfwd').click(); chk('step forward moves one sample', js(f"{A}.player.i") == 11)
+    fr.locator('#idsPbWrap .pbv.on .pbback').click(); fr.locator('#idsPbWrap .pbv.on .pbback').click(); chk('step back moves one sample (twice = 9)', js(f"{A}.player.i") == 9)
+    js(f"(() => {{ const s = {P}.querySelector('#idsPbWrap .pbv.on .pbslider'); s.value = 30; s.dispatchEvent(new Event('input')); }})()")
+    chk('scrubber: dragging to 30 shows sample 31 of 60', js(f"{A}.player.i") == 30 and '31 of 60' in js(f"{P}.querySelector('#idsPbWrap .pbv.on .pbtime').textContent"))
+    js(f"{P}.querySelector('#idsPbWrap .pbv.on .pbspeed').value = '4'; {P}.querySelector('#idsPbWrap .pbv.on .pbspeed').onchange(); {A}.player.seek(0); 0")
+    Tm = S.pbl_model(8, n=60)['t']
+    fr.locator('#idsPbWrap .pbv.on .pbplay').click(); pg.wait_for_timeout(1000)
+    played = js(f"[{A}.player.i, {A}.player.playing, {A}.player.ms]")
+    fr.locator('#idsPbWrap .pbv.on .pbplay').click()
+    chk('Play at 4x runs in real time: after about 1 s the clock moved roughly 4 s of recording', 2500 < played[2] - Tm[0] < 6500 and played[0] > 5 and played[1], played)
+    chk('Pause stops it', js(f"{A}.player.playing") is False)
+    # J7. Summary under the graph follows the range choice
+    js(f"{P}.querySelector('#idsPbWrap .pbv.on .pbrange').value = 'pre'; {P}.querySelector('#idsPbWrap .pbv.on .pbrange').onchange(); 0")
+    info = js(f"{P}.querySelector('#idsPbWrap .pbv.on .pbrangeinfo').textContent")
+    chk('summary range "Before trigger" covers the samples before time 0 (%d)' % S.pbl_model(8)['trig'], info.startswith('%d samples' % S.pbl_model(8)['trig']), info)
+    js(f"{P}.querySelector('#idsPbWrap .pbv.on .pbrange').value = 'custom'; {P}.querySelector('#idsPbWrap .pbv.on .pbrange').onchange(); {P}.querySelector('#idsPbWrap .pbv.on .pbt0').value = '-1'; {P}.querySelector('#idsPbWrap .pbv.on .pbt1').value = '0'; {P}.querySelector('#idsPbWrap .pbv.on .pbt0').oninput(); 0")
+    info = js(f"{P}.querySelector('#idsPbWrap .pbv.on .pbrangeinfo').textContent"); nrows = js(f"{P}.querySelectorAll('#idsPbWrap .pbv.on .pbtable tbody tr').length")
+    chk('summary custom range -1 s .. 0 s: about 6 samples, one table row per cylinder (8)', nrows == 8 and re.match(r'^[5-7] samples', info) is not None, (info, nrows))
+    # J8. unknown engine: the firing order is typed once and remembered per engine
+    zpb6 = mk('pb6.zip', recordings=0, as_trs=True, pbls=1, pbl_cyl=6, engine='3.5L')
+    one = lambda: js("window.IDSViewer.state.pb && window.IDSViewer.state.pb.count()") == 1
+    fresh(); js("localStorage.clear(); 0"); pg.set_input_files('#fileIn', zpb6); until(lambda: tab_text() == 'Recordings (1)'); pg.click('#pgRec'); until(one)
+    A6 = "window.IDSViewer.state.pb.api(window.IDSSession.state.recs[0].id)"
+    js(f"{A6}.setOrder('firing'); 0")
+    lab = js(f"{P}.querySelector('#idsPbWrap .pbv.on .pbordlabel').textContent")
+    chk('unknown engine (3.5L): "Firing order" says it is not set and shows the IDS order; the typed-order box appears', 'not set for 3.5L' in lab and js(f"!{P}.querySelector('#idsPbWrap .pbv.on .pbfo').hidden"), lab)
+    js(f"{P}.querySelector('#idsPbWrap .pbv.on .pbfoin').value = '1-2-3-4-5-6'; {P}.querySelector('#idsPbWrap .pbv.on .pbfosave').onclick(); 0")
+    chk('  ...typing 1-2-3-4-5-6 and saving: columns follow it, the label says "typed by you for 3.5L", and it is kept in localStorage', js(f"{A6}.columns()") == [1, 2, 3, 4, 5, 6] and 'typed by you for 3.5L' in js(f"{P}.querySelector('#idsPbWrap .pbv.on .pbordlabel').textContent") and js("localStorage.getItem('idsFiringOrder:3.5L')") == '1-2-3-4-5-6')
+    js(f"{P}.querySelector('#idsPbWrap .pbv.on .pbfoin').value = '1-2-3'; {P}.querySelector('#idsPbWrap .pbv.on .pbfosave').onclick(); 0")
+    chk('  ...a wrong entry (not each cylinder once) is refused and the saved order stays', 'not a firing order' in js(f"{P}.querySelector('#idsPbWrap .pbv.on .pbordlabel').textContent") and js("localStorage.getItem('idsFiringOrder:3.5L')") == '1-2-3-4-5-6')
+    pg.goto('about:blank'); pg.goto(URL); pg.set_input_files('#fileIn', zpb6); until(lambda: tab_text() == 'Recordings (1)'); pg.click('#pgRec'); until(one); js(f"{A6}.setOrder('firing'); 0")
+    chk('  ...after reloading, the saved firing order for 3.5L is used again', js(f"{A6}.columns()") == [1, 2, 3, 4, 5, 6] and 'typed by you' in js(f"{P}.querySelector('#idsPbWrap .pbv.on .pbordlabel').textContent"))
+    js("localStorage.clear(); 0")
+    # J9. 4, 6, 8, 10 cylinders in the view; no text overlap on the Power Balance section
+    for cyl in (4, 6, 8, 10):
+        zc = mk('pbc%d.zip' % cyl, recordings=0, as_trs=True, pbls=1, pbl_cyl=cyl, engine='9.9L')
+        fresh(); pg.set_input_files('#fileIn', zc); until(lambda: tab_text() == 'Recordings (1)'); pg.click('#pgRec'); until(one)
+        chk('%d cylinders: %d columns in the stored order, summary rows = %d' % (cyl, cyl, cyl), js("window.IDSViewer.state.pb.api(window.IDSSession.state.recs[0].id).columns()") == S.ORDERS[cyl] and js(f"{P}.querySelectorAll('#idsPbWrap .pbv.on .pbtable tbody tr').length") == cyl)
+    for wd in (1024, 1440):
+        fresh(); pg.set_viewport_size({'width': wd, 'height': 1000}); pg.set_input_files('#fileIn', zpb8); until(lambda: tab_text() == 'Recordings (5)'); pg.click('#pgRec'); until(ready3); pg.wait_for_timeout(600)
+        ov = pg.frames[1].evaluate(OVERLAP_JS, '#idsPbWrap')
+        chk('no overlapping text in the Power Balance section at %d px' % wd, not ov, ov[:5])
+    pg.set_viewport_size({'width': 1440, 'height': 900})
 
     # ===== I. start-up check: no false "did not start", and a message never covers the viewer =====
     fresh()

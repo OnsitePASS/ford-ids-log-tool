@@ -10,18 +10,19 @@
   var $ = function (id) { return document.getElementById(id); };
   var info = window.IDS_VIEWER_INFO || {};
   var R = window.IDSRecordings, esc = R.esc;
-  var st = { page: 'log', frame: null, ready: false, loading: false, queue: [], merged: false };
+  var st = { page: 'log', frame: null, ready: false, loading: false, queue: [], merged: false, pb: null };
   var MERGE_MIN_WIDTH = 1200;      // below this the header and the DTA bar stack (two rows) instead of sharing one row
   var W = function () { return st.frame && st.frame.contentWindow; };
 
   /* Hidden / adjusted inside the DTA page. Nothing else is changed. */
   var EMBED_CSS = [
+    (window.IDSPowerBalance ? window.IDSPowerBalance.CSS : ''),
     'header h1,#tabs,#dtaOther,#f_btnOpen,#f_err{display:none!important}',
     '#dtaSet [data-sp]:not([data-sp="5"]):not([data-sp="app"]){display:none!important}',
     'html,body{overscroll-behavior:contain}',
     '.f-ltitle{text-overflow:ellipsis}',
     '.ids-merged header .dta-row1{padding-left:var(--hostw,0px)!important}',
-    '.ids-norec #tab5>aside,.ids-norec #tab5 section>:not(#idsRecCard){display:none!important}',
+    '.ids-norec #tab5>aside,.ids-norec #tab5 section>:not(#idsRecCard):not(#idsPbWrap){display:none!important}',
     '.ids-norec #tab5{display:block!important}',
     '#idsRecCard table{width:100%;border-collapse:collapse;font-size:12.5px}',
     '#idsRecCard th{text-align:left;color:var(--mut,#6b7a8a);font-weight:600;padding:3px 8px;border-bottom:1px solid var(--line,#dde1e7)}',
@@ -102,7 +103,7 @@
   }
   /* recordings that were shown go back in the queue (used if the DTA page has to be wired again) */
   function requeue() {
-    window.IDSSession.state.recs.forEach(function (r) { if ((r.state === 'loaded' || r.state === 'pending') && r.buf && st.queue.indexOf(r) < 0) { r.state = 'pending'; st.queue.push(r); } });
+    window.IDSSession.state.recs.forEach(function (r) { if (r.type === 'datalogger' && (r.state === 'loaded' || r.state === 'pending') && r.buf && st.queue.indexOf(r) < 0) { r.state = 'pending'; st.queue.push(r); } });
   }
 
   function wire(w, d, tabBtn) {
@@ -110,6 +111,9 @@
     d.__idsWired = true;
     tabBtn.click();
     var sec = d.querySelector('#tab5 section'), card = d.createElement('div'); card.id = 'idsRecCard'; card.className = 'card'; sec.insertBefore(card, sec.firstChild);
+    // Power Balance recordings (.pbl) get their own section right under the card, one tab each
+    st.pb = window.IDSPowerBalance.createSection(d, w, { onClose: function (id) { window.IDSSession.remove(id); updateCount(); renderCard(); } });
+    sec.insertBefore(st.pb.el, card.nextSibling);
     // one way to open: the DTA's own "add a recording" buttons use this page's Open files instead
     d.getElementById('f_fileIn').click = function () { host.IDSApp.openFiles(); };
     // dropping files on the viewer goes through this page's drop handling, same as dropping on the Log Viewer
@@ -135,7 +139,16 @@
   }
   function flush() {
     if (!st.ready) { renderCard(); return; }
-    var F = W().__F, recs = st.queue.splice(0);
+    var F = W().__F, all = st.queue.splice(0), recs = all.filter(function (r) { return r.type !== 'powerbalance'; });
+    var pbs = all.filter(function (r) { return r.type === 'powerbalance'; });
+    pbs.forEach(function (r) {
+      try {
+        if (!r.pbModel) throw new Error('not readable');
+        var title = (r.nameInfo && r.nameInfo.label || r.name) + (r.nameInfo && r.nameInfo.index != null ? ' #' + (r.nameInfo.index + 1) : '');
+        r.pbApi = st.pb.add(r.id, title, r.pbModel, { engine: window.IDSSession.engineOf(r) }); r.state = 'loaded';
+      } catch (e) { r.state = 'error'; r.error = String(e && e.message || e); }
+    });
+    if (pbs.length) status('Power Balance: ' + pbs.filter(function (r) { return r.state === 'loaded'; }).length + ' of ' + pbs.length + ' recording(s) loaded');
     if (recs.length) {
       var items = recs.map(function (r) { return { name: r.name, buffer: r.buf, src: r }; }), out = [];
       try { out = F.parseBuffers(items, false) || []; } catch (e) { recs.forEach(function (r) { r.state = 'error'; r.error = String(e && e.message || e); }); }
@@ -158,13 +171,13 @@
   function sync() {
     var w = W(); if (!w || !st.ready) { updateCount(); return; }
     var F = w.__F, present = F.sessions.map(function (s) { return s._src; });
-    window.IDSSession.state.recs.slice().forEach(function (r) { if (r.state === 'loaded' && present.indexOf(r) < 0) window.IDSSession.remove(r.id); });
+    window.IDSSession.state.recs.slice().forEach(function (r) { if (r.state === 'loaded' && r.type === 'datalogger' && present.indexOf(r) < 0) window.IDSSession.remove(r.id); });
     w.document.documentElement.classList.toggle('ids-norec', !F.sessions.length);
     updateCount(); renderCard();
   }
   function closeAll() {
     st.queue = [];
-    var w = W(); if (w && st.ready) { try { w.__F.closeSession(); } catch (e) { } }
+    var w = W(); if (w && st.ready) { try { w.__F.closeSession(); } catch (e) { } if (st.pb) st.pb.clear(); }
     updateCount(); renderCard();
   }
 

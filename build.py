@@ -22,6 +22,7 @@ def put(marker, content):
 put('/*CSS*/', rd('style.css'))
 put('/*PARSER*/', rd('parser.js'))
 put('/*TESTTABLES*/', rd('testtables.js'))
+put('/*POWERBALANCE*/', rd('powerbalance.js'))
 put('/*RECORDINGS*/', rd('recordings.js'))
 put('/*SESSION*/', rd('session.js'))
 put('/*VIEWER*/', rd('viewer.js'))
