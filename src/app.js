@@ -216,7 +216,7 @@
       var end = t.end ? esc(fmtTs(t.end)) : '';
       var facts = Object.keys(t.facts).map(function (k) { return '<div><span class="muted">' + esc(k) + ':</span> ' + esc(t.facts[k].join(' | ')) + '</div>'; }).join('');
       var det = t.details.length ? '<details class="raw"><summary>' + t.details.length + ' logged line(s)</summary><pre>' + esc(t.details.join('\n')) + '</pre></details>' : '';
-      var tabs = window.IDSTestTables ? window.IDSTestTables.html(t, esc) : '';
+      var tabs = window.IDSTestTables ? window.IDSTestTables.html(t, esc, r.tests) : '';
       var info = (t.summary ? '<div>' + esc(t.summary) + '</div>' : '') + facts + tabs + (t.dtc_read_ids.length ? '<div class="muted small">DTC reads: ' + esc(t.dtc_read_ids.join(', ')) + '</div>' : '') + det;
       h += '<tr><td class="ln">' + esc(t.test_id) + '</td><td><b>' + esc(t.name) + '</b><div class="muted small">' + esc(t.category.replace(/_/g, ' ')) + ' · line ' + esc(t.start_line) + '</div></td><td class="nw">' + esc(fmtTs(t.start)) + '</td><td class="nw">' + end + '</td><td class="nw">' + (t.duration_seconds !== null ? esc(fmtDur(t.duration_seconds)) : '') + '</td><td>' + (t.result ? '<b>' + esc(t.result) + '</b><div class="muted small">line ' + esc(t.result_line) + '</div>' : '') + '</td><td>' + (info || '<span class="muted">—</span>') + '</td></tr>';
     });
