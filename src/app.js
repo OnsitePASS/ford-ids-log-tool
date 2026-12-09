@@ -399,10 +399,12 @@
     return h;
   }
   function render() {
-    var any = state.logs.length > 0;
-    $('welcome').hidden = any; $('view').hidden = !any;
-    $('welcome').style.display = any ? 'none' : '';
+    var any = state.logs.length > 0, sess = !!(window.IDSSession && (window.IDSSession.state.sessions.length || window.IDSSession.state.recs.length));
+    $('welcome').hidden = any || sess; $('view').hidden = !any;
+    $('welcome').style.display = any || sess ? 'none' : '';
+    $('nolog').hidden = any || !sess;
     $('batchBtns').style.visibility = okLogs().length ? 'visible' : 'hidden';
+    if (window.IDSViewer && window.IDSViewer.chrome) window.IDSViewer.chrome();
     renderList();
     if (!any) return;
     if (state.sel >= state.logs.length) state.sel = state.logs.length - 1;
@@ -646,8 +648,18 @@
   function openFolder() { $('dirIn').value = ''; $('dirIn').click(); }
   function clearPaste() { $('pasteText').value = ''; $('pasteName').value = ''; }
   $('ver').textContent = P.PARSER_VERSION;
-  $('btnOpen').onclick = openFiles; $('btnOpen2').onclick = openFiles;
-  $('btnFolder').onclick = openFolder; $('btnFolder2').onclick = openFolder;
+  function openSession() { $('sessIn').value = ''; $('sessIn').click(); }
+  $('btnOpen').onclick = openFiles; $('btnOpen2').onclick = openSession;
+  $('sessIn').onchange = function () { addFiles(this.files); };
+  /* Advanced (folded away until clicked): Open files and Paste a log */
+  $('advToggle').onclick = function () { setAdvanced($('advBody').hidden); };
+  function setAdvanced(open) { $('advBody').hidden = !open; $('advToggle').setAttribute('aria-expanded', String(open)); $('advToggle').querySelector('.car').textContent = open ? '\u25BE' : '\u25B8'; }
+  /* Settings (gear, far right): Open folder */
+  function gearOpen(on) { $('gearMenu').hidden = !on; $('btnGear').setAttribute('aria-expanded', String(on)); }
+  $('btnGear').onclick = function (ev) { ev.stopPropagation(); gearOpen($('gearMenu').hidden); };
+  $('btnFolder').onclick = function () { gearOpen(false); openFolder(); };
+  document.addEventListener('click', function (ev) { if (!$('gearMenu').hidden && !ev.target.closest('#gearWrap')) gearOpen(false); });
+  document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') { gearOpen(false); if (!$('dlgClose').hidden) $('dlgCancel').click(); } });
   $('pasteToggle').onclick = function () {
     var open = $('pasteBody').hidden;          // panel is open on page load; this only folds it
     $('pasteBody').hidden = !open; this.textContent = open ? '▾' : '▸';
@@ -667,7 +679,26 @@
   $('btnBatchDtc').onclick = function () { exportBatch('dtcs'); };
   $('btnBatchTests').onclick = function () { exportBatch('tests'); };
   $('btnBatchJson').onclick = function () { exportBatch('json'); };
-  $('btnClear').onclick = function () { if ((!state.logs.length && !(window.IDSSession && window.IDSSession.count())) || confirm('Remove all ' + state.logs.length + ' log(s)' + (window.IDSSession && window.IDSSession.count() ? ' and ' + window.IDSSession.count() + ' recording(s)' : '') + ' from this window? Your files are not touched.')) { state.logs = []; state.sel = -1; render(); if (window.IDSSession) { window.IDSSession.clear(); window.IDSViewer.closeAll(); } status('Cleared'); } };
+  /* Close Session: clears everything this window holds (logs, recordings, Power Balance, the recordings viewer's memory) after a confirm */
+  function confirmClose() {
+    return new Promise(function (res) {
+      var d = $('dlgClose'), done = function (v) { d.hidden = true; $('dlgOk').onclick = $('dlgCancel').onclick = null; res(v); };
+      d.hidden = false; $('dlgOk').onclick = function () { done(true); }; $('dlgCancel').onclick = function () { done(false); }; $('dlgCancel').focus();
+    });
+  }
+  function sessionOpen() { return !!(state.logs.length || (window.IDSSession && (window.IDSSession.state.sessions.length || window.IDSSession.state.recs.length))); }
+  function closeSession() {
+    state.logs = []; state.sel = -1; state.tab = 'overview'; clearPaste();
+    if (window.IDSSession) window.IDSSession.clear();
+    if (window.IDSViewer) window.IDSViewer.reset();
+    setAdvanced(false); render(); status('Session closed');
+  }
+  $('btnClose').onclick = async function () {
+    if (!sessionOpen()) return;
+    var nl = state.logs.length, nr = window.IDSSession ? window.IDSSession.state.recs.length : 0;
+    $('dlgText').textContent = 'This clears the ' + (nl ? nl + ' log' + (nl === 1 ? '' : 's') : 'log') + (nr ? ', the ' + nr + ' recording' + (nr === 1 ? '' : 's') + ' and Power Balance' : '') + ' from this window and from memory, and returns to the start screen. Your files are not touched.';
+    if (await confirmClose()) closeSession();
+  };
   $('logList').onclick = function (ev) {
     var rm = ev.target.closest('[data-rm]');
     if (rm) { var k = +rm.getAttribute('data-rm'); state.logs.splice(k, 1); if (state.sel >= k) state.sel = Math.max(state.logs.length > 1 ? -1 : 0, state.sel - 1); render(); return; }
@@ -700,6 +731,6 @@
   window.addEventListener('drop', function (e) { dragDepth = 0; onDrop(e); });
   document.addEventListener('click', function (e) { document.querySelectorAll('details.pmenu[open]').forEach(function (d) { if (!d.contains(e.target)) d.open = false; }); });
   function showDrop() { dragDepth = 0; $('dropShade').hidden = false; }
-  window.IDSApp = { openFiles: openFiles, openFolder: openFolder, onDrop: onDrop, showDrop: showDrop, state: state, addFiles: addFiles, render: render, printReport: printReport, printScan: printScan, scanPages: scanPages, overviewReport: overviewReport, exportBatch: exportBatch, exportLog: exportLog };
+  window.IDSApp = { openSession: openSession, closeSession: closeSession, sessionOpen: sessionOpen, openFiles: openFiles, openFolder: openFolder, onDrop: onDrop, showDrop: showDrop, state: state, addFiles: addFiles, render: render, printReport: printReport, printScan: printScan, scanPages: scanPages, overviewReport: overviewReport, exportBatch: exportBatch, exportLog: exportLog };
   render();
 })();

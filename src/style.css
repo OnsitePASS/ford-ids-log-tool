@@ -229,3 +229,61 @@ table.ml .ok{color:var(--oktext);margin-left:8px}
   #print .sr-page{break-after:page;page-break-after:always;overflow:hidden}
   #print .sr-page:last-child{break-after:auto;page-break-after:auto}
 }
+/* ---- 2.1: three pages, Close Session, Settings at the far right, Advanced section ---- */
+.vsw button.zero{color:var(--muted);background:var(--panel2);font-weight:500}
+.vsw button.zero.on{background:#e4e8ee;color:#3b4658;font-weight:600}
+.vsw button.nosess{background:#ffe7c9;color:#8a4300}
+.vsw button.nosess.on{background:#ffd7a3;color:#6b3300}
+body.merged .vsw button.zero{background:transparent;color:#7f90a1}
+body.merged .vsw button.zero.on{background:#c9d3dd;color:#14212e}
+body.merged .vsw button.nosess{background:#5b3a12;color:#ffcf99}
+.closebtn{background:#fff6e8;border-color:#d9822b;color:#8a4300;font-weight:600}
+.closebtn:hover{background:#ffe9cc;border-color:#b85a00}
+.closebtn[hidden]{display:none}
+body.merged header>button.closebtn{background:transparent;border-color:#ffb020;color:#ffb020}
+.gearwrap{position:relative;display:inline-flex;flex:none;margin-left:4px}
+.gear{padding:4px 7px;display:inline-flex;align-items:center}
+.gmenu{position:fixed;top:44px;right:8px;z-index:80;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 28px rgba(0,0,0,.22);padding:8px 10px;width:300px;white-space:normal}
+.gmenu[hidden]{display:none}
+.gmenu .gm-h{font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:var(--muted);margin:0 0 6px}
+.gmenu button{display:block;width:100%;text-align:left}
+.gmenu .gm-d{font-size:12px;color:var(--muted);margin:5px 2px 2px}
+body.pg-rec #gearWrap{display:none}
+body.pg-pb #batchBtns{display:none}
+body.nosess #side{display:none}
+body.nosess #main{grid-template-columns:minmax(0,1fr)}
+#nolog{display:flex;align-items:center;justify-content:center;height:100%;padding:20px}
+#nolog[hidden],#welcome[hidden]{display:none}
+button.big{font-size:15px;padding:9px 26px;font-weight:650}
+.drop hr.advdiv{border:0;border-top:1px solid var(--line);margin:18px 0 10px}
+.adv{text-align:left;margin:0 0 12px}
+.advtog{border:0;background:none;padding:4px 2px;font-weight:650;color:var(--muted);font-size:13px}
+.advtog:hover{color:var(--accent)}
+.advtog .car{display:inline-block;width:14px}
+#advBody{margin-top:6px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel2)}
+#advBody[hidden]{display:none}
+.advblock{margin:0 0 12px}.advblock:last-child{margin-bottom:0}
+.advblock p{margin:5px 2px 0}
+#advBody .ppanel{margin:0;background:var(--panel)}
+.sessinfo{color:var(--text);font-weight:600;overflow:hidden;text-overflow:ellipsis}
+.sessinfo[hidden]{display:none}
+.sessinfo .svin{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-weight:650}
+.sessline{margin:0 0 10px;color:var(--text)}
+.sessline .svin{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-weight:650}
+/* Power Balance page (the viewer lives in this page, no DTA frame needed) */
+#pbPane{min-height:0;overflow:auto;padding:14px 18px 40px;background:var(--bg)}
+#pbPane[hidden]{display:none}
+#pbPane #idsPbWrap{max-width:1500px;margin:0 auto}
+.pbempty{color:var(--muted);padding:30px 4px;text-align:center}
+.pbempty[hidden]{display:none}
+#dlgClose{position:fixed;inset:0;background:rgba(20,33,46,.45);z-index:90;display:flex;align-items:center;justify-content:center}
+#dlgClose[hidden]{display:none}
+#dlgClose .box{background:var(--panel);border-radius:12px;padding:18px 20px;width:min(460px,92vw);box-shadow:0 10px 40px rgba(0,0,0,.3)}
+#dlgClose h3{margin:0 0 8px}
+#dlgClose p{margin:0 0 14px}
+#dlgClose .row{display:flex;gap:8px;justify-content:flex-end}
+#dlgClose button.warn{background:#d9822b;border-color:#d9822b;color:#fff;font-weight:600}
+#idsPbWrap h2{display:flex;align-items:center;margin:0 0 8px;font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:var(--muted);font-weight:650}
+#idsPbWrap h2 .sp{flex:1}
+.pbskip{max-width:1500px;margin:12px auto 0;padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--muted);font-size:12.5px}
+.pbskip[hidden]{display:none}
