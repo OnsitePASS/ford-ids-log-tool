@@ -3,10 +3,10 @@
    Each kind is one entry in TYPES (first match wins):
        { id, label, status, detect(rec) -> true/false, [describe(rec) -> extra info], [render(rec, el, ctx)] }
      status 'viewer'      the DTA's Ford IDS page can draw it (Datalogger recordings)
-     status 'placeholder' no viewer yet: the page shows the label and the basic info instead of failing (Power Balance)
-   TO ADD A POWER BALANCE VIEWER LATER: change that entry to status 'viewer', make detect() match the real files, and give it
-   load(rec, ctx) (parse + keep the data) and render(rec, el, ctx) (draw into the card row `el`). Nothing else has to change:
-   session.js, the tab count and the card in viewer.js already go through this list.
+     status 'placeholder' no viewer yet: the page shows the label and the basic info instead of failing
+   Power Balance .pbl files that powerbalance.js can read get status 'viewer' (see viewer.js: they are mounted in the Power Balance
+   section of the Recordings page). Other files that look like Power Balance (a .ddl with that name, or a .pbl that cannot be read)
+   stay placeholders. To add a new kind: add an entry here, give it detect(), and mount it from viewer.js flush().
    `rec` = { name, path, size, mtime, buf (ArrayBuffer), info } as made by session.js. */
 (function () {
   'use strict';
@@ -34,25 +34,12 @@
     return o;
   }
 
-  /* IDS Power Balance recording (.pbl), as far as read from real files (Dec 2026). All little-endian int32:
-       header  N (samples per channel), cylinders, first time (ms, from the trigger), last time (ms), trigger sample index
-       then S channel blocks of N (value, time ms) pairs, with one int32 between blocks (it reads as a cylinder number in
-       firing order, -1 for unused slots). The last block is engine RPM. S = 13 in the files seen (12 cylinder slots + RPM).
-     Only the header facts are shown for now; the per-cylinder meaning still has to be confirmed against IDS. Never throws. */
+  /* Power Balance recording (.pbl): read by powerbalance.js (format described there). Never throws. */
   function sniffPbl(buf) {
-    var o = { ok: false };
-    try {
-      var len = buf.byteLength, dv = new DataView(buf);
-      if (len < 20 || len % 4) return o;
-      var N = dv.getInt32(0, true), cyl = dv.getInt32(4, true), t0 = dv.getInt32(8, true), t1 = dv.getInt32(12, true), trig = dv.getInt32(16, true);
-      if (N < 2 || N > 100000 || cyl < 1 || cyl > 16 || trig < 0 || trig >= N || t1 <= t0) return o;
-      var S = (len - 20 + 4) / (8 * N + 4);
-      if (S !== Math.floor(S) || S < cyl + 1) return o;
-      var off = 20 + (S - 1) * (8 * N + 4), sum = 0;                   // last block: RPM
-      for (var k = 0; k < N; k++) sum += dv.getInt32(off + 8 * k, true);
-      o = { ok: true, samples: N, cylinders: cyl, slots: S, startMs: t0, endMs: t1, trigger: trig, rateHz: (N - 1) * 1000 / (t1 - t0), rpm: Math.round(sum / N) };
-    } catch (e) { }
-    return o;
+    var m = window.IDSPowerBalance ? window.IDSPowerBalance.parse(buf) : { ok: false };
+    if (!m.ok) return { ok: false };
+    return { ok: true, model: m, samples: m.n, cylinders: m.cols.length, order: m.order, startMs: m.startMs, endMs: m.endMs, trigger: m.trig, rateHz: m.rateHz,
+      rpm: Math.round(m.rpm.reduce(function (a, b) { return a + b; }, 0) / m.n) };
   }
 
   /* IDS names a file  #<n>#######<last 8 of VIN>~<n>~<calibration>~<engine>~FILE_<n>~<n>~<RECORDING NAME>~<index>.ddl  */
@@ -77,9 +64,11 @@
     rec.pbl = /\.pbl$/i.test(rec.name) || !rec.sniff.ok ? sniffPbl(rec.buf) : { ok: false };
     rec.nameInfo = nameInfo(rec.name);
     for (var i = 0; i < TYPES.length; i++) if (TYPES[i].detect(rec)) { rec.type = TYPES[i].id; rec.typeLabel = TYPES[i].label; rec.status = TYPES[i].status; rec.note = TYPES[i].note || ''; break; }
+    if (rec.type === 'powerbalance' && rec.pbl && rec.pbl.ok) { rec.status = 'viewer'; rec.note = ''; rec.pbModel = rec.pbl.model; rec.pbl.model = null; }
+    if (rec.type === 'powerbalance' && /\.pbl$/i.test(rec.name) && !(rec.pbl && rec.pbl.ok)) rec.note = 'Power Balance \u2014 this file could not be read';
     var s = rec.sniff, info = [], b = rec.pbl;
     if (b && b.ok) {
-      info.push(b.cylinders + ' cylinders', b.samples + ' samples (about ' + (Math.round(b.rateHz * 10) / 10) + ' per second)',
+      info.push(b.cylinders + ' cylinders (' + b.order.join(' ') + ')', b.samples + ' samples (about ' + (Math.round(b.rateHz * 10) / 10) + ' per second)',
         'trigger window ' + (Math.round(-b.startMs / 100) / 10) + ' s before / ' + (Math.round(b.endMs / 100) / 10) + ' s after', 'engine about ' + b.rpm + ' rpm');
     }
     if (s && s.module) info.push('module ' + s.module + (s.index != null ? ' #' + (s.index + 1) : ''));

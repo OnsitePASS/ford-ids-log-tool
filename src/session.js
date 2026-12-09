@@ -80,6 +80,15 @@
     });
   }
 
+  /* ---------- engine of a session: "CM_ENGINE_SUB_TYPE,5.0L" in the .cfg IDS saves with it ---------- */
+  function cfgEngine(u8) {
+    try { var m = /^\s*CM_ENGINE_SUB_TYPE\s*,\s*([^\r\n]*)/mi.exec(new TextDecoder('latin1').decode(u8.subarray(0, Math.min(u8.length, 60000)))); return m ? m[1].trim() : ''; } catch (e) { return ''; }
+  }
+  function engineOf(r) {                      // "5.0L" for a recording: the session's .cfg first, then the file name (...~5.0L~...)
+    var c = sessionOf(r), s = (c && c.engine) || (r.nameInfo && r.nameInfo.engine) || '';
+    var m = /(\d+\.\d)\s*L/i.exec(s); return m ? m[1] + 'L' : s;
+  }
+
   /* ---------- intake ---------- */
   function newContainer(name, kind) { var c = { id: ++S.seq, name: name, kind: kind, logNames: [], recIds: [], side: 0, other: 0, errors: [] }; S.sessions.push(c); return c; }
   function pathOf(f) { return f.webkitRelativePath || f.idsPath || ''; }
@@ -94,7 +103,7 @@
     if (k === 'log') { var f = toFile(u8, name, mtime); f.idsContainer = c.id; c.logNames.push(base(name)); ctx.logFiles.push(f); }
     else if (k === 'rec') addRec(c, name, u8, mtime, ctx);
     else if (k === 'trs') (c.trs || (c.trs = [])).push({ name: name, u8: u8, mtime: mtime });
-    else if (k === 'side') c.side++;
+    else if (k === 'side') { c.side++; if (/\.cfg$/i.test(name) && !c.engine) c.engine = cfgEngine(u8); }
     else if (k === 'zip' && depth < 2) await openZip(c, u8, ctx, depth + 1);
     else if (k !== 'skip') c.other++;
   }
@@ -124,7 +133,7 @@
       } else if (k === 'log') { f.idsContainer = c.id; c.logNames.push(f.name); ctx.logFiles.push(f); }
       else if (k === 'rec') addRec(c, path || f.name, new Uint8Array(await f.arrayBuffer()), f.lastModified, ctx);
       else if (k === 'trs') (c.trs || (c.trs = [])).push({ name: path || f.name, u8: new Uint8Array(await f.arrayBuffer()), mtime: f.lastModified });
-      else if (k === 'side') c.side++;
+      else if (k === 'side') { c.side++; if (/\.cfg$/i.test(f.name) && !c.engine) c.engine = cfgEngine(new Uint8Array(await f.arrayBuffer())); }
       else c.other++;
     }
     ctx.sessions.forEach(function (c) { useTrs(c, ctx); });
@@ -185,5 +194,5 @@
   function changed() { S.listeners.forEach(function (fn) { try { fn(); } catch (e) { } }); }
 
   window.IDSSession = { state: S, intake: intake, commit: commit, kindOf: kindOf, rec: rec, sessionOf: sessionOf, remove: remove, clear: clear, onChange: function (fn) { S.listeners.push(fn); },
-    count: function () { return S.recs.length; }, zipList: zipList, trsLines: trsLines };
+    count: function () { return S.recs.length; }, zipList: zipList, trsLines: trsLines, engineOf: engineOf };
 })();
