@@ -43,9 +43,9 @@ You can also download a whole Drive folder: right-click the folder in Drive and 
 ## Read logs
 
 1. Open **IDS Log Extractor.html** from your **IDS-Log-Extractor** folder.
-2. Drag one or more log files from **Downloads** onto the window. Or click **Open files…** and pick them in **Downloads**.
-3. To read every log in a folder, click **Open folder…** and choose that folder (for example **Downloads › IDS Logs**). Sub-folders are included.
-4. To read a log you copied from somewhere else, use the **Paste a log** panel at the top of the left column. It is open when the page loads.
+2. Drag one or more log files from **Downloads** onto the window. Or click **Open IDS Session** (a session `.zip`), or open **Advanced** on the center card and click **Open files…** to pick individual files in **Downloads**.
+3. To read every log in a folder, click the **gear** (Settings, far right of the header) and choose **Open folder…** ("Open a folder that contains an IDS session or several files"). Sub-folders are included.
+4. To read a log you copied from somewhere else, open **Advanced** on the center card and use **Paste a log**. (Close the current session first if one is open.)
    - Paste the text into the large box.
    - Type a name, for example `[VIN]_IDS Log`.
    - Click **Read log**.
@@ -61,16 +61,16 @@ You can also download a whole Drive folder: right-click the folder in Drive and 
    - **Timeline**: every logged time and every DTC read, in log order.
    - **All DTC reads**: every DTC read in the log, including single-module reads.
    - **Modules**: modules from the network test with the part numbers and files IDS logged.
-7. Click **×** next to a log in the left column to remove it. **Clear** removes all of them. Your files are never changed.
+7. Click **×** next to a log in the left column to remove it. **Close Session** (amber button in the header) removes everything: the logs, the recordings and the Power Balance recordings. It asks first. Your files are never changed.
 
 ## Open an IDS session: Log Viewer and Recordings
 
-There are two pages at the top: **Log Viewer** and **Recordings (n)**. You do not choose which one to use. Open the session and the tool fills both.
+There are three pages at the top: **Log Viewer**, **Recordings (n)** (datalogger recordings) and **Power Balance (n)**. You do not choose which one to use. Open the session and the tool fills all three. With no session open, **Log Viewer · No session** is orange and the other two are grey.
 
-1. Drop the session anywhere on the window, or click **Open files…** (a session `.zip`, or the log and `.ddl` files) or **Open folder…** (a session folder).
-2. The log is analysed and shown in **Log Viewer**. Any recordings go to **Recordings**, and the page tab shows how many the session has: **Recordings (3)**, or **Recordings (0)** if there are none.
+1. Drop the session anywhere on the window, or click **Open IDS Session** (a session `.zip`). For a session **folder**, use the gear (Settings) › **Open folder…**. For single files (log text, Word/PDF copies of a log, or single `.ddl` / `.pbl` recordings) open **Advanced** › **Open files…**: use that only when you don't have the session `.zip` or folder.
+2. The log is analysed and shown in **Log Viewer**. Any recordings go to **Recordings**, and the **Recordings** tab counts datalogger recordings only (**Recordings (3)**, or muted **Recordings (0)**), and **Power Balance (n)** counts the Power Balance recordings. The VIN comes from the session and is shown, read-only, in the line at the bottom of the window (there is no VIN menu).
 3. Open **Recordings** to see them. Datalogger recordings show as PID charts (the Ford IDS page of the Diagnostic Tool Analyzer: PID list, math channels, overlay, readout, spectrum, units, print). The X on a recording's tab removes it. A card at the top lists every recording in the session, which log it belongs to, its type and its basic info.
-4. **Power Balance** recordings (`.pbl`) get their own tab under the datalogger viewer: a running graph with Play/Pause, speed, a scrub bar and step buttons, the RPM bar, and a summary table. **Column order** has two choices: *IDS order* (the order stored in the file, the default) and *Firing order* (a built-in list for known engines, e.g. 5.0L; for other engines type it once and the browser remembers it). The viewer says which order is showing and when both are the same.
+4. **Power Balance** recordings (`.pbl`) have their own page, **Power Balance (n)**: a running graph with Play/Pause, speed, a scrub bar and step buttons, the RPM bar, and a summary table. **Column order** has two choices: *IDS order* (the order stored in the file, the default) and *Firing order* (a built-in list for known engines, e.g. 5.0L; for other engines type it once and the browser remembers it). The viewer says which order is showing and when both are the same.
 
 An IDS session archive (`IDS_SessionArchive~….zip`) has no text log in it: the tool reads the session log from its `.trs` file instead, so the Log Viewer fills by itself. Power Balance recordings are the `.pbl` files.
 
@@ -187,3 +187,11 @@ Each DTC has: `code`, `ftb`, `status_byte`, `dtc` (code plus failure type), `mod
 The CSV files use the same column names as the tables. The SMS tables are only a plan; nothing has been written to any database.
 
 For building and editing the tool, see the main `README.md`. In this repo the built app is `index.html` (the same file as the live site).
+
+## Close Session
+
+Click **Close Session** (the amber button at the right of the header, shown once a session is open). The tool asks "Close this session?". **Close session** clears the log, the recordings, the Power Balance recordings and the recordings viewer from memory, and you are back on the home card. **Cancel** changes nothing. Nothing on your computer is touched.
+
+## Engine calculations: picking the PID for each input
+
+In the Recordings page, **Engine calculations** (for example Volumetric Efficiency) lets every measured input (mass air flow, engine speed, barometric pressure, air temperature) come from **any PID in the recording**. The list shows the PIDs that look right first (for MAF: names with "mass air flow" or "MAF", in g/s or lb/min), then **All other PIDs**, with a "no PID looks like mass air flow" note if the recording has none. If the PID's unit is not recognised (for example `freq`), pick its unit next to it. Mass air flow g/s and lb/min are converted for you. Only constants (engine size, cylinders, fuel ratio, densities, injector size) are typed in. A recording can only be calculated if its IDS PID list included MAF: add it to the datalogger PID list in IDS when you record.

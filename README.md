@@ -57,12 +57,12 @@ Expected result on `main` today: 134,389 bytes, SHA-256 starts with `628c14e06af
 
 Note: the page links its icons at `/ids/...` (the address on the live site), so the browser-tab icon does not show on the GitHub preview. Everything else works.
 
-## Two pages: Log Viewer and Recordings
+## Three pages: Log Viewer, Recordings and Power Balance
 
-The header has two pages. You never choose between them: open an IDS session (drop it, or **Open files…** / **Open folder…**) and the tool sorts it.
+The header has three pages. You never choose between them: open an IDS session (drop it, or **Open IDS Session**, or gear › **Open folder…**) and the tool sorts it. With no session, the header has no Open buttons, the Log Viewer tab is orange ("No session") and the other two are muted. Once a session is open, **Close Session** (amber) replaces them; it asks, then clears the log, recordings, Power Balance and memory and returns to the home card. The gear (Settings) is at the far right and holds **Open folder…**. The home card's **Advanced** section (collapsed by default) holds **Open files…** (individual logs / `.ddl` / `.pbl`) and **Paste a log**. The VIN comes from the session and is read-only (session line); there is no VIN menu.
 
 - **Log Viewer** is the IDS log report, as it always was (scans, tests, timeline, before / after, print, export). Test data that the log writes as rows (for example Relative Compression `CYL 1, Difference = 0 %`) is also shown as a plain table in the Tests view.
-- **Recordings (n)** shows the recordings that come with the session. `n` is how many the session has (`Recordings (0)` when none). **Datalogger** recordings (`.ddl`) open in the **Ford IDS page of the Diagnostic Tool Analyzer (DTA 2.5.2)**: PID charts, math channels, overlay, readout, spectrum, inventory. That is the DTA's own code, not a copy-and-edit. **Power Balance** recordings are detected and listed as "Power Balance — viewer coming soon" with their basic info; a type nobody has seen yet is listed as "type not recognised yet". Neither fails.
+- **Recordings (n)** shows the datalogger recordings that come with the session. `n` counts datalogger recordings only (`Recordings (0)` when none); **Power Balance (n)** (own tab, drawn in the host page) counts the Power Balance recordings. **Datalogger** recordings (`.ddl`) open in the **Ford IDS page of the Diagnostic Tool Analyzer (DTA 2.5.2)**: PID charts, math channels, overlay, readout, spectrum, inventory. That is the DTA's own code, not a copy-and-edit. **Power Balance** recordings are detected and listed as "Power Balance — viewer coming soon" with their basic info; a type nobody has seen yet is listed as "type not recognised yet". Neither fails.
 
 How a session is read (`src/session.js`):
 
@@ -80,7 +80,7 @@ How the DTA page gets in: `tools/vendor_dta.py <dta index.html>` packs a DTA bui
 
 Read from real files (little-endian int32). Header: samples per channel `N`, number of cylinders, first time (ms from the trigger, negative), last time (ms), trigger sample index. Then channel blocks of `N` (value, time ms) pairs. After each block comes an int32 cylinder number (`-1` for an unused slot); the last block is engine RPM. About 5 samples a second, about 10 s before and 5 s after the trigger. No unit is stored, so the axis says "Balance (IDS units)".
 
-The Recordings page draws each `.pbl` in its own tab (`src/powerbalance.js`): a running graph (the current sample in blue, the last N samples as gray persistence, a green 0 line, IDS range -60 to +40 or auto-zoom), the RPM box and 0-6000 bar, Play/Pause at 0.5x/1x/2x/4x, a scrub slider with the trigger mark, step back/forward, and a summary (average, min, max, spread per cylinder over the whole recording, before/after the trigger, or a typed range) with a neutral "lowest/highest contribution" mark.
+The Power Balance page draws each `.pbl` in its own tab (`src/powerbalance.js`): a running graph (the current sample in blue, the last N samples as gray persistence, a green 0 line, IDS range -60 to +40 or auto-zoom), the RPM box and 0-6000 bar, Play/Pause at 0.5x/1x/2x/4x, a scrub slider with the trigger mark, step back/forward, and a summary (average, min, max, spread per cylinder over the whole recording, before/after the trigger, or a typed range) with a neutral "lowest/highest contribution" mark.
 
 **Column order.** "IDS order" (the default) is the cylinder order stored in the file. "Firing order" comes from a small built-in table keyed by the engine in the session `.cfg` (`ENGINES` in `src/powerbalance.js`; today `5.0L = 1-3-7-2-6-5-4-8`, from ALLDATA). For an engine not in the table the user types a firing order once and it is kept in the browser (`localStorage`, one entry per engine). The viewer says which order is showing, and says when the two are the same. In the real 5.0L session used for development the stored order is 1-3-7-2-6-5-4-8, so the two match there.
 
@@ -112,7 +112,7 @@ One-time setup (only the repo owner can do it): **Settings > Pages > Build and d
 | `src/session.js` | One way to open anything: sorts a session (.zip, folder, loose files) into logs and recordings, matches recordings to logs |
 | `src/recordings.js` | Recording types (Datalogger, Power Balance, unknown) and their basic info |
 | `src/powerbalance.js` | Power Balance reader, player, summary and viewer (column-order switch included) |
-| `src/viewer.js` | The two pages, the shared header row, and the Recordings page (unpacks the DTA page, the Session recordings card) |
+| `src/viewer.js` | The three pages, the shared header row, and the Recordings page (unpacks the DTA page, the Session recordings card) |
 | `src/testtables.js` | Plain tables for test data the log writes as rows (and the hook for a nicer view) |
 | `vendor/` | The DTA 2.5.2 build, packed (`dta-viewer.html.gz.b64`) and its facts (`dta-viewer.info.json`) |
 | `ids_extract.py` | Command-line version |
